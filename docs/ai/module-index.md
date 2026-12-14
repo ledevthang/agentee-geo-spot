@@ -35,7 +35,7 @@
 | Technical tab | `src/components/TechnicalTab.tsx` | - | - | - | - | D1–D6 summary/checks, audited-page table, recheck |
 | Questions tab | `src/components/QuestionsTab.tsx` | - | - | - | - | Inline edit/add/delete/approve, regenerate, save, run |
 | Evidence/QA tab | `src/components/EvidenceQATab.tsx` | - | - | - | - | Raw answers, citations with liveness, confidence filters, human labels, reanalyze |
-| Action plan tab | `src/components/ActionPlanTab.tsx` | - | - | - | - | Executive summary, strengths/weaknesses, prioritized items, category filter, re-synthesize |
+| Action plan tab | `src/components/ActionPlanTab.tsx` | - | - | - | - | Strengths/weaknesses, prioritized items, category filter, re-synthesize, Markdown download for AI agents via `src/lib/actionPlanMarkdown.ts` |
 | Report tab | `src/components/ReportPdfTab.tsx` | - | - | - | - | Print-ready A4 report: verdict/KPIs, platform cards, 1.1 strengths, 1.2 IAB cards, 1.3 summary, visibility funnel, technical, competitor analysis/table, Action Plan, methodology, appendix |
 | Data files | `data/audits.json`, `data/ai-cache.json` | - | - | - | - | Runtime state; do not hand-edit while server runs |
 | Docker image | `Dockerfile`, `.dockerignore` | - | - | - | - | Node 24 multi-stage build; runtime `node server.js`; `/app/data` volume |

@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { ArrowUpRight, RefreshCw } from 'lucide-react';
+import { ArrowUpRight, Download, RefreshCw } from 'lucide-react';
+import {
+  ACTION_CATEGORY_LABEL,
+  ACTION_PRIORITY_LABEL,
+  buildActionPlanMarkdown,
+} from '../lib/actionPlanMarkdown';
 import { friendlyCopy } from '../lib/copy';
 import { getReportDepthForConfig } from '../lib/reportDepth';
 import type { ActionPlanItem, AuditRun } from '../types/audit';
@@ -10,22 +15,10 @@ interface ActionPlanTabProps {
   busyAction: string | null;
 }
 
-const PRIORITY_LABEL: Record<ActionPlanItem['priority'], string> = {
-  high: 'Ưu tiên cao',
-  medium: 'Trung bình',
-  low: 'Thấp',
-};
-
 const PRIORITY_TONE: Record<ActionPlanItem['priority'], string> = {
   high: 'bg-coral-light text-[#600000]',
   medium: 'bg-yellow-light text-[#746019]',
   low: 'bg-surface text-slate-ink',
-};
-
-const CATEGORY_LABEL: Record<ActionPlanItem['category'], string> = {
-  technical: 'Kỹ thuật',
-  content: 'Nội dung',
-  brand: 'Thương hiệu',
 };
 
 const CATEGORY_TONE: Record<ActionPlanItem['category'], string> = {
@@ -68,6 +61,24 @@ export function ActionPlanTab({
     catFilter === 'ALL' ? true : item.category === catFilter
   );
 
+  const downloadMarkdown = () => {
+    const markdown = buildActionPlanMarkdown(audit, synthesis);
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const slug = audit.config.brand_name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'website';
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `geospot-ke-hoach-${slug}.md`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="space-y-5">
       <div className="ui-feature-card">
@@ -87,10 +98,16 @@ export function ActionPlanTab({
               .
             </p>
           </div>
-          <button type="button" onClick={onResynthesize} disabled={busyAction !== null} className="ui-btn-secondary shrink-0">
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Tổng hợp lại</span>
-          </button>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" onClick={downloadMarkdown} className="ui-btn-secondary">
+              <Download className="h-3.5 w-3.5" />
+              <span>Tải Markdown cho AI</span>
+            </button>
+            <button type="button" onClick={onResynthesize} disabled={busyAction !== null} className="ui-btn-secondary">
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>Tổng hợp lại</span>
+            </button>
+          </div>
         </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -136,7 +153,7 @@ export function ActionPlanTab({
               onClick={() => setCatFilter(category)}
               className={`ui-tab ${catFilter === category ? 'ui-tab-active' : ''}`}
             >
-              {category === 'ALL' ? `Tất cả (${visiblePlan.length})` : CATEGORY_LABEL[category]}
+              {category === 'ALL' ? `Tất cả (${visiblePlan.length})` : ACTION_CATEGORY_LABEL[category]}
             </button>
           ))}
         </div>
@@ -157,8 +174,8 @@ export function ActionPlanTab({
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                <span className={`ui-pill ${CATEGORY_TONE[item.category]}`}>{CATEGORY_LABEL[item.category]}</span>
-                <span className={`ui-pill ${PRIORITY_TONE[item.priority]}`}>{PRIORITY_LABEL[item.priority]}</span>
+                <span className={`ui-pill ${CATEGORY_TONE[item.category]}`}>{ACTION_CATEGORY_LABEL[item.category]}</span>
+                <span className={`ui-pill ${PRIORITY_TONE[item.priority]}`}>{ACTION_PRIORITY_LABEL[item.priority]}</span>
                 <span className="ui-pill bg-surface text-slate-ink">Effort {item.effort}</span>
               </div>
             </div>
