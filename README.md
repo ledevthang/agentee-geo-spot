@@ -2,6 +2,14 @@
 
 GEOSpot là workspace GEO Audit cho agency/nhóm marketing: mỗi **brand** (khách hàng) có nhiều **lần audit** theo thời gian để theo dõi tiến trình hiện diện trên AI và sức khỏe kỹ thuật.
 
+## Tình trạng bàn giao
+
+- Stack hiện tại: **TypeScript/Node** (Express + React + Vite); không có kế hoạch port Rust trong đợt bàn giao này.
+- Baseline 2026-12-14: `npm run verify` pass — lint, **107/107 unit tests**, production build.
+- Hướng dẫn bàn giao/vận hành đầy đủ: [`HANDOFF.md`](HANDOFF.md).
+- Quy tắc cho AI assistant: [`AGENTS.md`](AGENTS.md) và [`docs/ai/rule-registry.md`](docs/ai/rule-registry.md).
+- Package manager: **npm** (`package-lock.json`); `bun.lock` đã được xóa.
+
 ## Chức năng
 
 - Sidebar tổ chức theo **Brand**; mỗi brand có lịch sử nhiều lần audit, điểm GEO, delta và biểu đồ tiến trình.
@@ -35,7 +43,7 @@ GEOSpot là workspace GEO Audit cho agency/nhóm marketing: mỗi **brand** (kh�
 - **Collection tiết kiệm:** OpenRouter `deepseek/deepseek-v4.1-flash:online` (~$0.19/25 call; dùng trong Low/Medium).
 - **Sinh câu hỏi / phân loại / tổng hợp:** OpenCode Go DeepSeek hoặc OpenRouter DeepSeek.
 - **Gemini:** text fallback; Google Search grounding cần billing (`GEMINI_SEARCH_READY`).
-- **Claude:** collection + web search với key personal `sk-ant-usr-` (gửi qua header `x-api-key`); đã verify 10/10 Low. Đặt `CLAUDE_READY=false` nếu key lỗi/hết credit.
+- **Claude:** collection + web search với key Anthropic (gửi qua header `x-api-key`); đã verify 10/10 Low. Đặt `CLAUDE_READY=false` nếu key lỗi/hết credit.
 - **Cache 24h** cho câu trả lời, phân loại và blueprint; chạy lại dùng cache để tiết kiệm. Nút **Đo lại AI** gửi `fresh=true` để bỏ cache.
 - Mỗi câu trả lời lưu `timestamp`; UI hiển thị “Đo lúc …”.
 
@@ -110,9 +118,10 @@ docker compose up -d --build
 
 ## Tài liệu
 
-- [`HANDOFF.md`](HANDOFF.md) — bàn giao kỹ thuật chi tiết (snapshot trước khi thêm Docker).
+- [`HANDOFF.md`](HANDOFF.md) — bàn giao kỹ thuật, runbook vận hành, smoke test, checklist và known gaps.
 - [`deploy/README.md`](deploy/README.md) — vận hành, TLS, backup, bảo mật.
-- [`docs/ai/`](docs/ai/) — index điều hướng cho AI coding assistant.
+- [`docs/ai/`](docs/ai/) — index điều hướng cho AI coding assistant và rule bền vững.
+- [`docs/production-readiness/`](docs/production-readiness/) — đánh giá P0/P1/P2 và target architecture.
 - `../GEOSpot_MVP_GEO-Audit.md` — đặc tả MVP.
 
 ## Bảo mật

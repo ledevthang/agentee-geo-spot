@@ -47,10 +47,6 @@ function memberId(): string {
   return `mem-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function orgId(): string {
-  return `org-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
 export class OrgStore {
   private organizations = new Map<string, Organization>();
   private members = new Map<string, OrgMember>();

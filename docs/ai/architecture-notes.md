@@ -123,9 +123,9 @@ Single Node process:
 8. `GEMINI_API_KEY` placeholder `MY_GEMINI_API_KEY` is treated as missing.
 9. `data/audits.json` currently contains one sample; deleting it causes seed regeneration on next boot.
 10. The repo has no git history, so diff-based incremental indexing is unavailable.
-11. `README.md` is the current quickstart; `HANDOFF.md` is a pre-deployment technical snapshot with a deployment banner.
+11. `README.md` is the current quickstart; `HANDOFF.md` is the current handover/runbook; `deploy/README.md` covers Docker/Nginx/TLS/backup.
 12. Docker Compose still bind-mounts `deploy/nginx/.htpasswd`; it is unused while basic auth is commented out. Keep the file or remove the mount after the OIDC rollout is permanent.
-13. The Vite client bundle is ~1.2MB minified (~360KB gzip); no code splitting yet.
+13. The Vite client bundle is ~1.37 MB minified (~396 KB gzip) as of 2026-12-14; no code splitting yet.
 14. The Docker image excludes `.env` and `data/`; secrets and state come from Compose env and the volume.
 
 ## Production Readiness

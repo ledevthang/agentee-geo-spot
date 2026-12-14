@@ -2,25 +2,28 @@
 
 ## Unit Tests
 
-| Source | Test | Notes |
-|---|---|---|
-| `src/lib/scoring.ts` | `src/lib/scoring.test.ts` | 6 tests: brand mention/aliases, domain matching, max achievable level, readiness tiers, full score aggregation (branded/unbranded, failed-call exclusion, GEO total), appendix evidence suppression |
-| `src/lib/pdfPagination.ts` | `src/lib/pdfPagination.test.ts` | 3 tests: single page, cut moved above keep-block, forced break-before |
-| `src/lib/auditLevels.ts` | `src/lib/auditLevels.test.ts` | 7 tests: level mapping, platform caps/defaults, selective-retry config, search budget, response estimates, legacy inference |
-| `src/lib/reportDepth.ts` | `src/lib/reportDepth.test.ts` | 3 tests: Low/Medium/High depth matrix, legacy config inference, default |
-| `src/lib/retrySelection.ts` | `src/lib/retrySelection.test.ts` | 2 tests: ambiguity ranking/cap, no-retry for uniform high-confidence questions |
-| `src/lib/siteIdentity.ts` | `src/lib/siteIdentity.test.ts` | 4 tests: brand from domain, aliases, market detection, title preference |
-| `server/urlSecurity.ts` | `server/urlSecurity.test.ts` | 2 tests: blocked IP ranges, localhost/private/scheme rejection |
-| `server/aiHelpers.ts` | `server/aiHelpers.test.ts` | 12 tests: Anthropic 404/quota classification, retryDelay parsing, model preference, unbiased Top-10 prompt, fallback blueprint, fallback analysis, Anthropic citation extraction, pause_turn/max_tokens continuation, multi-turn merge, synthesis sanitization |
-| `server/citationResolver.ts` | `server/citationResolver.test.ts` | 4 tests: wrapper detection/tracking cleanup, alive-status matrix, meta-refresh redirect parsing, full resolve/unwrap/sort pipeline |
-| `server/orgStore.ts` | `server/orgStore.test.ts` | 3 tests: normalized unique org slugs, case-insensitive member email + cross-org rejection, Keycloak-sub binding + disabled-member rejection |
-| `server/tenancy.ts` | `server/tenancy.test.ts` | 2 tests: legacy org fallback, cross-org audit access denial |
-| `src/lib/businessType.ts` | `src/lib/businessType.test.ts` | Business type inference/guidance tests |
-| `src/lib/brands.ts` | `src/lib/brands.test.ts` | Brand grouping, progress history, momentum tests |
-| `src/lib/iab.ts` | `src/lib/iab.test.ts` | IAB 4P metrics and measurement grade tests |
-| `src/lib/competitors.ts` | `src/lib/competitors.test.ts` | Competitor normalization/aggregation tests |
+| Source | Test | Tests | Notes |
+|---|---|---|---|
+| `src/lib/scoring.ts` | `src/lib/scoring.test.ts` | 14 | Brand/domain matching, max level, readiness tiers, aggregate scores, branded/unbranded split, failed-call exclusion, appendix evidence, owned products |
+| `src/lib/pdfPagination.ts` | `src/lib/pdfPagination.test.ts` | 3 | Single page, cut moved above keep-block, forced break-before |
+| `src/lib/auditLevels.ts` | `src/lib/auditLevels.test.ts` | 8 | Level mapping, platform caps/defaults, selective retry, search budget, response estimates, legacy inference |
+| `src/lib/reportDepth.ts` | `src/lib/reportDepth.test.ts` | 3 | Low/Medium/High depth matrix, legacy inference, default |
+| `src/lib/retrySelection.ts` | `src/lib/retrySelection.test.ts` | 2 | Ambiguity ranking/cap, no retry for uniform high-confidence questions |
+| `src/lib/siteIdentity.ts` | `src/lib/siteIdentity.test.ts` | 5 | Brand from domain, aliases, market detection, title preference, owned products |
+| `src/lib/brandLeak.ts` | `src/lib/brandLeak.test.ts` | 8 | Brand leakage, branded/unbranded question rules, negative absence/evaluation |
+| `src/lib/businessType.ts` | `src/lib/businessType.test.ts` | 4 | Local/B2B inference and guidance |
+| `src/lib/brands.ts` | `src/lib/brands.test.ts` | 6 | Brand grouping, progress history, momentum |
+| `src/lib/iab.ts` | `src/lib/iab.test.ts` | 3 | IAB 4P metrics and measurement grade |
+| `src/lib/competitors.ts` | `src/lib/competitors.test.ts` | 5 | Competitor normalization/aggregation/filtering |
+| `src/lib/cost.ts` | `src/lib/cost.test.ts` | 6 | Price resolution, Anthropic/OpenAI line items, provider-reported cost, unknown price |
+| `server/urlSecurity.ts` | `server/urlSecurity.test.ts` | 2 | Blocked IP ranges, localhost/private/scheme rejection |
+| `server/aiHelpers.ts` | `server/aiHelpers.test.ts` | 21 | Error classification, retryDelay, model choice, prompts, fallbacks, Anthropic parsing/continuation, synthesis sanitization |
+| `server/crawler.ts` | `server/crawler.test.ts` | 8 | D2-4 table/list scoring, D5-2 entity signals, review-profile reconstruction/matching |
+| `server/citationResolver.ts` | `server/citationResolver.test.ts` | 4 | Redirect wrappers, tracking cleanup, alive status, full resolve/sort |
+| `server/orgStore.ts` | `server/orgStore.test.ts` | 3 | Org slug uniqueness, member email/cross-org rules, Keycloak-sub binding |
+| `server/tenancy.ts` | `server/tenancy.test.ts` | 2 | Legacy org fallback, cross-org audit denial |
 
-Total: **107 tests** across 18 files, using Node's built-in test runner via `tsx`.
+Total: **107 tests** across **18 files**, using Node's built-in test runner via `tsx`.
 
 ## Commands
 
@@ -32,15 +35,22 @@ npx tsx --test src/lib/scoring.test.ts src/lib/brandLeak.test.ts src/lib/cost.te
 
 ## E2E Tests
 
+No automated `test/e2e/` suite exists. Manual Playwright checks documented by the team:
+
 | Feature | Test | Notes |
 |---|---|---|
-| Keycloak login + tenancy | manual Playwright | Super admin, org admin and member login against the real realm; `/api/me` roles; Twendee member gets 404 for an Acme audit; Acme admin sees only the Acme audit; super admin switches org and sees the Acme audit. |
-| Admin modal | manual Playwright | Header account menu opens the admin modal; org list, member list, create-org/create-user forms render; screenshot `/tmp/opencode/geospot-admin-modal.png`. |
-| Production OIDC | manual Playwright | Public Tailscale URL → Keycloak → callback → app; logout clears the Keycloak session; real accounts `hoands@abc.xyz.com` and `agent.twendee@abc.xyz.com` verified. |
-| Public landing + `/app` split | manual Playwright (local production build) | Anonymous `/` returns the marketing landing; `/app` 302 to Keycloak; a signed test session gets 200 at `/app`, `/app/audit-*`, `/app/brand-*`; legacy `/audit-*` / `/brand-*` 302 to `/app/...`; desktop/tablet/mobile layouts, report tabs, FAQ and anchor navigation checked. |
+| Keycloak login + tenancy | manual Playwright | Super admin, org admin and member login against the real realm; `/api/me` roles; cross-org 404 checks |
+| Admin modal | manual Playwright | Account menu, org/member lists, create-org/create-user forms |
+| Production OIDC | manual Playwright | Public URL → Keycloak → callback → app; logout clears the Keycloak session |
+| Public landing + `/app` split | manual Playwright (local production build) | Anonymous `/` landing; `/app` redirects to Keycloak; signed session gets 200; legacy `/audit-*`/`/brand-*` 302s |
 
 ## Gaps
 
-- No automated tests for `server/store.ts` pipelines, `server/crawler.ts` checks, `server/aiClients.ts` provider fallbacks, or React components.
-- No automated `test/e2e/` suite yet; manual Playwright/Docker smoke tests covered health, UI, Keycloak OIDC login/logout, org isolation/IDOR, admin user creation, crawl, DeepSeek+Claude dual-platform full pipeline (10/10 success), scoring, synthesis, QA, restart persistence, and deployment on GCP `agentee-geo-spot` with Tailscale Funnel.
-- `npm test` requires dependencies installed.
+- No automated tests for `server/store.ts` pipelines, `server/aiClients.ts` provider fallbacks, or React components.
+- No automated integration/e2e suite yet; manual smoke coverage includes health, UI, Keycloak OIDC, org isolation/IDOR, admin user creation, crawl, dual-platform pipeline, scoring, synthesis, QA, restart persistence, and GCP deployment.
+- `npm test` requires dependencies installed (`npm install`).
+- Tests are colocated with source. Do not create a new test directory; add `*.test.ts` next to the code it covers.
+
+## Handover Gate
+
+Run `npm run verify` before handoff. Then run the production smoke test in `HANDOFF.md` (health, landing, `/app` auth redirect).

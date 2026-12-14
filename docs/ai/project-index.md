@@ -7,7 +7,7 @@ High-level AI-readable map of the Agentee GEOSpot "GEO Audit" app.
 ## Project Facts
 
 - Product: **Agentee GEOSpot — GEO Audit** (brand presence audit across AI search engines).
-- Package manager: **npm** (`package-lock.json` is the source of truth; a legacy `bun.lock` also exists).
+- Package manager: **npm** (`package-lock.json` is the source of truth). `bun.lock` was removed on 2026-12-14.
 - Framework: **Express 4** API server + **React 19** SPA bundled by **Vite 8**, styled with **Tailwind CSS v4**.
 - Detected stack: TypeScript, Node.js 24 (Docker runtime), Express, React, Vite, Tailwind, cheerio, `@google/genai`, jsPDF/html2canvas-pro.
 - Active profile: generic.
@@ -18,7 +18,8 @@ High-level AI-readable map of the Agentee GEOSpot "GEO Audit" app.
 - Lint/typecheck command: `npm run lint` (`tsc --noEmit`).
 - Build command: `npm run build` (`vite build` + `esbuild` server bundle).
 - Verify command: `npm run verify` (lint + test + build).
-- Smoke command: `npm run dev` then `GET http://localhost:3000/api/health`.
+- Smoke command: `npm run dev` then `GET http://localhost:3000/api/health`; production smoke steps are in `HANDOFF.md`.
+- CodexMinimal entrypoint: `AGENTS.md`; durable rules: `docs/ai/rule-registry.md`; refactor history: `docs/ai/refactor-log.md`.
 - Deployment: `Dockerfile` + `docker-compose.yml` + Nginx + Keycloak OIDC, Node 24 runtime.
 - Runtime prerequisites: Node 24 for production (Node 22+ minimum for Gemini SDK), dependencies installed, at least one AI API key.
 - Current local state: `node_modules/`, `dist/`, `server.js`, and a local `.env` exist; `.env` is untracked. GitHub repo: `JasonTwendee/agentee-geo-spot` (public).
@@ -115,8 +116,11 @@ High-level AI-readable map of the Agentee GEOSpot "GEO Audit" app.
 
 ## Related Docs
 
+- CodexMinimal entrypoint: `../../AGENTS.md`
+- Durable rules: `rule-registry.md`
+- Refactor history: `refactor-log.md`
 - Product spec: `../../../GEOSpot_MVP_GEO-Audit.md`, `../../public/assets/aistudio/GEOSpot_MVP_GEO-Audit_1e0ac125.md`
-- Technical handoff: `../../HANDOFF.md` (pre-deployment snapshot; deployment docs below are newer)
+- Technical handoff: `../../HANDOFF.md` (current handover, operations runbook, smoke test, known gaps)
 - Reference PDFs: `../../../Twendee GEO-Audit.pdf`, `../../../geospot-report-twendee-software.pdf`, `../../../Agentee GEOSpot – Giới thiệu sản phẩm.pdf`
 - Deployment: `../../deploy/README.md`
 - Demo input/output/cost: `../../DEMO_PACKET.md`

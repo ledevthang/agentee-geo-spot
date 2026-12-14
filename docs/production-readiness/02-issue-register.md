@@ -45,7 +45,7 @@
 | P2-07 | P2 | Product | Chưa product analytics/feature flags | 9 |
 | P2-08 | P2 | Ops | Chưa status page/help center | 9 |
 | P2-09 | P2 | Data | Chưa export CSV/retention UI | 7 |
-| P2-10 | P2 | Repo | Docs drift, `bun.lock` legacy, local không `.git` | 9 |
+| P2-10 | P2 | Repo | Docs drift; local `.git` state varies (`bun.lock` removed 2026-12-14) | 9 |
 
 ---
 
@@ -572,7 +572,7 @@
 | P2-07 | Chưa product analytics/feature flags | PostHog/GA4 + flag service | 9 |
 | P2-08 | Chưa status page/help center | Statuspage/help docs | 9 |
 | P2-09 | Chưa export CSV/retention UI | Export + retention settings | 7 |
-| P2-10 | Docs drift, `bun.lock`, local không `.git` | Chuẩn hóa docs/lockfile/repo | 9 |
+| P2-10 | Docs drift; local `.git` state varies (`bun.lock` removed 2026-12-14) | Chuẩn hóa docs/lockfile/repo | 9 |
 
 ---
 

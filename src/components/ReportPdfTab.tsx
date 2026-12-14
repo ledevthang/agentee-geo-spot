@@ -258,7 +258,6 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
       })
     : '';
   const unbrandedCount = scores?.unbranded_count ?? 0;
-  const unbrandedMentionRate = scores?.unbranded_mentioned_rate ?? 0;
   const unbrandedRecommendedRate = scores?.unbranded_recommended_rate ?? 0;
   const brandedMentionRate = scores?.branded_mentioned_rate ?? 0;
   const isZeroDiscovery = Boolean(scores && discoveryScore <= 0.05 && unbrandedCount > 0);

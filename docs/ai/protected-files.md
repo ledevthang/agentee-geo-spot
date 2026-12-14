@@ -4,7 +4,7 @@
 
 | Path | Why |
 |---|---|
-| `src/lib/scoring.ts` | Shared scoring contract used by server and UI; changes alter every reported number and 6 tests |
+| `src/lib/scoring.ts` | Shared scoring contract used by server and UI; changes alter every reported number and 14 tests |
 | `src/types/audit.ts` | Single source of truth for all persisted and API shapes; breaking changes corrupt `data/audits.json` compatibility |
 | `server/urlSecurity.ts` | SSRF boundary for all outbound user-controlled fetches |
 | `server/store.ts` | Pipeline orchestration, status transitions, persistence semantics |
@@ -16,6 +16,9 @@
 |---|---|
 | `data/audits.json` | Live audit state; the store rewrites it on every mutation |
 | `data/ai-cache.json` | Live 24h cache; may contain prompt/response snippets |
+| `data/orgs.json` | Live organizations/members; tenant and role source |
+| `data/ai-cost-events.json` | Cost ledger used for org billing reconciliation |
+| `config/ai-pricing.json` | Price table; a wrong value silently misprices every audit |
 | `.env` | API keys (gitignored; local + server files currently have only a working Claude key) |
 | `.env.example` | Key contract shown to operators; keep names in sync with code |
 | `deploy/nginx/.htpasswd` | Basic-auth password hashes; gitignored |
@@ -29,8 +32,13 @@
 |---|---|
 | `server/aiClients.ts` | Four provider APIs, model names, fallbacks, retry/pacing, cache keys |
 | `server/aiHelpers.ts` | Error classification, prompts, deterministic fallbacks, Anthropic block parsing |
+| `server/auth.ts` | OIDC/PKCE flow, session cookie, role/org resolution |
+| `server/orgStore.ts` | Organization/member persistence and tenancy source of truth |
+| `server/keycloakAdmin.ts` | Keycloak Admin API user provisioning |
 | `server/citationResolver.ts` | Redirect unwrapping and liveness rules |
 | `server.ts` | Public HTTP route contract and JSON-only error behavior |
+| `package.json`, `package-lock.json` | Runtime dependency and command contract; `npm ci` in Docker |
+| `.github/workflows/build-image.yml` | CI verify + GHCR image contract |
 | `Dockerfile` | Production runtime contract (Node 24, prod-only deps, data volume, healthcheck) |
 | `docker-compose.yml` | Service topology, ports, env, volume, healthcheck |
 | `deploy/nginx/geospot.conf` | Auth, rate limit, proxy timeouts, TLS behavior |

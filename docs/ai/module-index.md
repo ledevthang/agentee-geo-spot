@@ -42,6 +42,7 @@
 | Compose stack | `docker-compose.yml` | - | - | - | - | `app` + `nginx`; healthcheck; named volume `geospot_data`; configurable host ports |
 | Nginx config | `deploy/nginx/geospot.conf` | - | - | - | - | Basic auth, reverse proxy, rate limit, TLS-ready blocks, ACME webroot |
 | Deploy docs | `deploy/README.md` | - | - | - | - | Env, auth, run, backup, update, TLS, cost/security checklist |
+| Handover docs | `HANDOFF.md`, `README.md`, `AGENTS.md`, `docs/ai/rule-registry.md` | - | - | - | - | Current handover/runbook/checklist; keep commands, env names, and known gaps in sync |
 
 ## Constraints
 
