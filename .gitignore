@@ -27,3 +27,7 @@ deploy/keycloak/.initial-credentials
 data/
 backups/
 .aistudio/
+GEOSpot-private-docs-2026-12-14
+/**/*.DS_Store
+keys
+memo.txt
