@@ -1,3 +1,4 @@
+import { siteMatePreview } from './siteMatePreview';
 import type { AuditStatus } from '../types/audit';
 import { AUDIT_LEVELS, inferAuditLevel } from './auditLevels';
 
@@ -52,7 +53,9 @@ export function brandKeyFromUrl(url: string): string {
   const trimmed = url.trim();
   try {
     const parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-    return parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const preview = siteMatePreview(parsed.href);
+    return preview ? `${host}/geo-preview/${preview.siteId}` : host;
   } catch {
     return trimmed.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
   }

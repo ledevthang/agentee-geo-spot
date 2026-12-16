@@ -55,6 +55,19 @@ export const AUDIT_LEVELS: Record<AuditLevel, AuditLevelConfig> = {
 export const AUDIT_LEVEL_ORDER: AuditLevel[] = ['low', 'medium', 'high'];
 export const DEFAULT_AUDIT_LEVEL: AuditLevel = 'medium';
 
+export const AUDIT_LEVEL_TIME: Record<AuditLevel, string> = {
+  low: '~2–3 phút',
+  medium: '~8–12 phút',
+  high: '~25–35 phút',
+};
+
+export const AUDIT_PLATFORMS: Array<{ id: AIPlatform; label: string }> = [
+  { id: 'gemini', label: 'Gemini (Google Search)' },
+  { id: 'chatgpt', label: 'ChatGPT (Web Search)' },
+  { id: 'claude', label: 'Claude (Web Search)' },
+  { id: 'deepseek', label: 'DeepSeek (Web Search)' },
+];
+
 export function normalizeAuditLevel(value: unknown): AuditLevel {
   return value === 'low' || value === 'medium' || value === 'high'
     ? value

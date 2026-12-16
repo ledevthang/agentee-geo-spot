@@ -153,12 +153,15 @@ class AuditStore {
   create(
     config: AuditRunConfig,
     blueprint?: AuditRun['blueprint'],
-    orgId?: string
+    orgId?: string,
+    attribution?: Pick<AuditRun, 'created_by_member_id' | 'source'> & { id?: string }
   ): AuditRun {
-    const id = `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const id = attribution?.id ?? `audit-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
     const run: AuditRun = {
       id,
+      created_by_member_id: attribution?.created_by_member_id,
+      source: attribution?.source,
       org_id: orgId || process.env.DEFAULT_ORG_ID?.trim() || 'twendee',
       config,
       status: 'created',
@@ -303,6 +306,7 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string): Promise
 
     let technical = await crawlAndAuditWebsite({
       websiteUrl: run.config.website_url,
+      scopeToPreview: run.source === 'sitemate',
       brandName: run.config.brand_name,
       brandAliases: Array.from(
         new Set([
@@ -343,6 +347,7 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string): Promise
       websiteUrl: run.config.website_url,
       siteContext: technical.site_context_summary,
       titles: technical.pages.map((page) => page.title),
+      hintBrand: run.source === 'sitemate' ? run.config.brand_name : undefined,
     });
 
     let identity = fallbackIdentity;
@@ -405,6 +410,7 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string): Promise
       });
       technical = await crawlAndAuditWebsite({
         websiteUrl: run.config.website_url,
+        scopeToPreview: run.source === 'sitemate',
         brandName: identity.brand_name,
         brandAliases: run.config.brand_aliases,
         brandDomains: run.config.brand_domains,
@@ -534,6 +540,7 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
 
   const technical = await crawlAndAuditWebsite({
     websiteUrl: run.config.website_url,
+    scopeToPreview: run.source === 'sitemate',
     brandName: run.config.brand_name,
     brandAliases: run.config.brand_aliases,
     brandDomains: run.config.brand_domains,
@@ -1090,9 +1097,39 @@ export async function executeCollectAnalyzeAndReportPipeline(
   }
 }
 
+const activeSiteMateAudits = new Set<string>();
+const siteMateSetupStatuses = new Set(['created', 'crawling', 'questions_ready', 'awaiting_approval']);
+
+export async function runSiteMateAudit(auditId: string): Promise<void> {
+  const run = auditStore.get(auditId);
+  if (run?.source !== 'sitemate' || !siteMateSetupStatuses.has(run.status) || activeSiteMateAudits.has(auditId)) return;
+
+  activeSiteMateAudits.add(auditId);
+  try {
+    if (run.status !== 'awaiting_approval') await executeCrawlAndQuestionsPipeline(auditId);
+    if (run.status !== 'awaiting_approval') return;
+    if (!run.questions.some((question) => isRunnableQuestion(question, run.config))) {
+      throw new Error('GEOSpot không sinh được câu hỏi hợp lệ để chạy đánh giá.');
+    }
+    await executeCollectAnalyzeAndReportPipeline(auditId);
+  } catch (err) {
+    auditStore.update(auditId, (audit) => {
+      audit.status = 'failed';
+      audit.error_message = err instanceof Error ? err.message : 'Không thể chạy phiên SiteMate.';
+      audit.progress_message = audit.error_message;
+    });
+  } finally {
+    activeSiteMateAudits.delete(auditId);
+  }
+}
+
 export function resumeStaleAudits(): void {
   const resumable = new Set(['collecting', 'analyzing', 'scoring', 'reporting']);
   for (const run of auditStore.list()) {
+    if (run.source === 'sitemate' && siteMateSetupStatuses.has(run.status)) {
+      void runSiteMateAudit(run.id);
+      continue;
+    }
     if (!resumable.has(run.status)) continue;
     console.warn(
       `[recover] Tiếp tục audit ${run.id} (${run.status}, ${run.responses.length} response đã có).`

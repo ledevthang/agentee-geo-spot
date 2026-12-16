@@ -1,3 +1,4 @@
+import { siteMatePreview } from './siteMatePreview';
 import type {
   AIPlatform,
   AIResponseRecord,
@@ -194,7 +195,9 @@ export function isDomainMatch(
 ): boolean {
   const citationHost = extractHostname(citationUrl);
   if (!citationHost) return false;
-  const targets = [targetWebsiteUrl, ...extraDomains]
+  const preview = siteMatePreview(targetWebsiteUrl);
+  if (preview && siteMatePreview(citationUrl)?.root === preview.root) return true;
+  const targets = (preview ? extraDomains : [targetWebsiteUrl, ...extraDomains])
     .map((value) => extractHostname(value))
     .filter(Boolean);
   return targets.some(

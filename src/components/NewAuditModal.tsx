@@ -14,6 +14,8 @@ import { BrandMark } from './BrandMark';
 import {
   AUDIT_LEVELS,
   AUDIT_LEVEL_ORDER,
+  AUDIT_LEVEL_TIME,
+  AUDIT_PLATFORMS,
   DEFAULT_AUDIT_LEVEL,
   estimateResponseCount,
   preferredPlatformsForLevel,
@@ -32,19 +34,6 @@ interface NewAuditModalProps {
   onClose: () => void;
   onSubmit: (input: NewAuditInput) => Promise<void>;
 }
-
-const LEVEL_TIME: Record<AuditLevel, string> = {
-  low: '~2–3 phút',
-  medium: '~8–12 phút',
-  high: '~25–35 phút',
-};
-
-const PLATFORM_META: Array<{ id: AIPlatform; label: string; short: string }> = [
-  { id: 'gemini', label: 'Gemini (Google Search)', short: 'Gemini' },
-  { id: 'chatgpt', label: 'ChatGPT (Web Search)', short: 'ChatGPT' },
-  { id: 'claude', label: 'Claude (Web Search)', short: 'Claude' },
-  { id: 'deepseek', label: 'DeepSeek (Web Search)', short: 'DeepSeek' },
-];
 
 export function NewAuditModal({
   open,
@@ -110,7 +99,7 @@ export function NewAuditModal({
   if (!open) return null;
 
   const selectedLevel = AUDIT_LEVELS[auditLevel];
-  const availablePlatforms = PLATFORM_META.filter((platform) => capabilities[platform.id]);
+  const availablePlatforms = AUDIT_PLATFORMS.filter((platform) => capabilities[platform.id]);
   const maxPlatforms = Math.min(selectedLevel.max_platforms, availablePlatforms.length);
   const allPlatformsSelected =
     maxPlatforms > 0 && platforms.length >= maxPlatforms;
@@ -330,7 +319,7 @@ export function NewAuditModal({
                           {config.description}
                         </div>
                         <div className="mt-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-ink">
-                          {LEVEL_TIME[level]}
+                          {AUDIT_LEVEL_TIME[level]}
                         </div>
                       </button>
                     );

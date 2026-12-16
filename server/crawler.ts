@@ -362,6 +362,7 @@ function parseHtmlPage(
 
 export async function crawlAndAuditWebsite(params: {
   websiteUrl: string;
+  scopeToPreview?: boolean;
   brandName: string;
   brandAliases?: string[];
   brandDomains?: string[];
@@ -371,6 +372,7 @@ export async function crawlAndAuditWebsite(params: {
 }): Promise<TechnicalAuditResult> {
   const {
     websiteUrl,
+    scopeToPreview = false,
     brandName,
     brandAliases = [],
     brandDomains = [],
@@ -380,8 +382,11 @@ export async function crawlAndAuditWebsite(params: {
   } = params;
   const targetUrl = await validatePublicUrl(websiteUrl);
   const baseOrigin = targetUrl.origin;
+  const scopeRoot = scopeToPreview ? targetUrl.href : undefined;
+  const resourceRoot = scopeRoot ?? `${baseOrigin}/`;
+  const inScope = (url: string) => !scopeRoot || url.startsWith(scopeRoot);
   const secondaryOrigins: string[] = [];
-  for (const domain of brandDomains) {
+  for (const domain of scopeToPreview ? [] : brandDomains) {
     const raw = domain.trim();
     if (!raw) continue;
     try {
@@ -409,7 +414,7 @@ export async function crawlAndAuditWebsite(params: {
   let sitemapUrlsFromRobots: string[] = [];
 
   try {
-    const { response } = await safeFetchPublicUrl(`${baseOrigin}/robots.txt`, {
+    const { response } = await safeFetchPublicUrl(`${resourceRoot}robots.txt`, {
       headers: { 'User-Agent': BOT_USER_AGENT },
       timeoutMs: 7000,
     });
@@ -432,11 +437,9 @@ export async function crawlAndAuditWebsite(params: {
   ];
   const sitemapCandidates = [
     ...sitemapUrlsFromRobots,
-    ...Array.from(internalOrigins).flatMap((origin) => [
-      `${origin}/sitemap.xml`,
-      `${origin}/sitemap_index.xml`,
-    ]),
-  ];
+    ...(scopeRoot ? [scopeRoot] : Array.from(internalOrigins, (origin) => `${origin}/`))
+      .flatMap((root) => [`${root}sitemap.xml`, `${root}sitemap_index.xml`]),
+  ].filter(inScope);
 
   const extractLocsFromSitemap = (xml: string) =>
     Array.from(xml.matchAll(/<loc>(.*?)<\/loc>/gi)).map((m) => m[1].trim());
@@ -449,7 +452,7 @@ export async function crawlAndAuditWebsite(params: {
       });
       if (response.ok) {
         const xml = await response.text();
-        if (xml.includes('<loc>')) {
+        if (inScope(finalUrl) && xml.includes('<loc>')) {
           sitemapFound = true;
           workingSitemapUrl = finalUrl;
           const locMatches = extractLocsFromSitemap(xml);
@@ -457,7 +460,7 @@ export async function crawlAndAuditWebsite(params: {
           for (const loc of locMatches) {
             try {
               const u = new URL(loc);
-              if (!internalOrigins.has(u.origin)) continue;
+              if (!internalOrigins.has(u.origin) || !inScope(u.href)) continue;
               if (loc.endsWith('.xml')) {
                 childSitemaps.push(u.toString());
               } else if (!loc.endsWith('.pdf')) {
@@ -471,16 +474,16 @@ export async function crawlAndAuditWebsite(params: {
           for (const childSm of childSitemaps.slice(0, 2)) {
             if (candidateUrls.length >= maxPages * 2) break;
             try {
-              const { response: childRes } = await safeFetchPublicUrl(childSm, {
+              const { response: childRes, finalUrl: childUrl } = await safeFetchPublicUrl(childSm, {
                 headers: { 'User-Agent': BOT_USER_AGENT },
                 timeoutMs: 6000,
               });
-              if (childRes.ok) {
+              if (childRes.ok && inScope(childUrl)) {
                 const childXml = await childRes.text();
                 for (const loc of extractLocsFromSitemap(childXml)) {
                   try {
                     const u = new URL(loc);
-                    if (internalOrigins.has(u.origin) && !loc.endsWith('.xml') && !loc.endsWith('.pdf')) {
+                    if (internalOrigins.has(u.origin) && inScope(u.href) && !loc.endsWith('.xml') && !loc.endsWith('.pdf')) {
                       candidateUrls.push(u.toString());
                     }
                   } catch {
@@ -504,7 +507,7 @@ export async function crawlAndAuditWebsite(params: {
   const queuedSet = new Set<string>();
   const enqueue = (u: string) => {
     const clean = u.replace(/\/$/, '') || u;
-    if (!queuedSet.has(clean) && uniqueQueue.length < maxPages * 2) {
+    if (inScope(u) && !queuedSet.has(clean) && uniqueQueue.length < maxPages * 2) {
       queuedSet.add(clean);
       uniqueQueue.push(u);
     }
@@ -535,6 +538,7 @@ export async function crawlAndAuditWebsite(params: {
             },
             timeoutMs: 9000,
           });
+          if (!inScope(finalUrl)) return null;
           const contentType = response.headers.get('content-type') || '';
           if (!contentType.includes('text/html') && !contentType.includes('xhtml')) {
             return null;
@@ -564,7 +568,7 @@ export async function crawlAndAuditWebsite(params: {
     }
   }
 
-  if (crawledPages.length === 0) {
+  if (crawledPages.length === 0 || (scopeToPreview && !crawledPages.some((page) => page.statusCode >= 200 && page.statusCode < 300))) {
     throw new Error(
       `Không thể tải nội dung HTML từ ${websiteUrl}. Website có thể đang chặn bot hoặc không phản hồi.`
     );
@@ -625,7 +629,7 @@ export async function crawlAndAuditWebsite(params: {
     result: robotsBlocksAi.length === 0 ? 'pass' : robotsBlocksAi.length <= 2 ? 'partial' : 'fail',
     score: robotsBlocksAi.length === 0 ? 5 : robotsBlocksAi.length <= 2 ? 2.5 : 0,
     max_score: 5,
-    evidence_url: robotsTxtFound ? `${baseOrigin}/robots.txt` : undefined,
+    evidence_url: robotsTxtFound ? `${resourceRoot}robots.txt` : undefined,
     evidence_excerpt: robotsTxtFound
       ? robotsBlocksAi.length === 0
         ? 'Không phát hiện lệnh Disallow đối với các bot AI phổ biến.'

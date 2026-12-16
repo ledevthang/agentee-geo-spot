@@ -424,6 +424,7 @@ export interface AuditScores {
 }
 
 export interface ActionPlanItem {
+  target?: 'website' | 'external';
   code: string;
   title: string;
   description: string;
@@ -513,6 +514,8 @@ export interface DetectedSiteIdentity {
 
 export interface AuditRun {
   id: string;
+  created_by_member_id?: string;
+  source?: 'sitemate';
   org_id?: string;
   is_sample?: boolean;
   config: AuditRunConfig;

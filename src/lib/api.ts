@@ -54,13 +54,10 @@ export function setAuditPath(id: string | null): void {
 export function parseBrandKeyFromPath(pathname: string, basePath = BASE_PATH): string | null {
   const path = stripAppPrefix(pathname, basePath);
   const clean = path.replace(/^\/+|\/+$/g, '');
-  const match = clean.match(/^brand-([A-Za-z0-9._-]+)$/);
+  const match = clean.match(/^brand-((?:[A-Za-z0-9._-]|%2F)+)$/i);
   if (!match) return null;
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return match[1];
-  }
+  const key = decodeURIComponent(match[1]);
+  return /^[A-Za-z0-9._-]+(?:\/geo-preview\/[a-z0-9-]+)?$/.test(key) ? key : null;
 }
 
 export function getBrandKeyFromPath(): string | null {

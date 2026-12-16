@@ -401,6 +401,7 @@ export function sanitizeReportSynthesis(value: unknown): ReportSynthesis {
           ? priority
           : 'medium',
       effort: effort === 'S' || effort === 'M' || effort === 'L' ? effort : 'M',
+      ...(record.target === 'website' || record.target === 'external' ? { target: record.target } : {}),
       rationale: cleanActionText(record.rationale),
       evidence_ref: coerceText(record.evidence_ref),
     } satisfies ReportSynthesis['action_plan'][number];
@@ -610,6 +611,7 @@ export function buildDeterministicFallbackSynthesis(params: {
       priority: idx < 3 ? 'high' : 'medium',
       effort: idx < 2 ? 'S' : 'M',
       rationale: `Tiêu chí ${check.id} đang ở trạng thái ${check.result} (${check.score}/${check.max_score}): ${check.criterion}.`,
+      target: ['D1-1', 'D5-2'].includes(check.id) ? 'external' : 'website',
       evidence_ref: check.evidence_url || config.website_url,
     })),
     competitor_analysis: buildFallbackCompetitorAnalysis(scores),

@@ -481,3 +481,11 @@ test('isDomainMatch accepts declared secondary brand domains', () => {
     false
   );
 });
+
+test('only credits citations within the audited SiteMate preview or an explicit brand domain', () => {
+  const preview = `https://sitemate.test/p/geo-preview/first/${'a'.repeat(64)}/`;
+  assert.equal(isDomainMatch(`${preview}services`, preview), true);
+  assert.equal(isDomainMatch('https://sitemate.test/', preview), false);
+  assert.equal(isDomainMatch(`https://sitemate.test/p/geo-preview/second/${'b'.repeat(64)}/`, preview), false);
+  assert.equal(isDomainMatch('https://first-brand.test/services', preview, ['first-brand.test']), true);
+});

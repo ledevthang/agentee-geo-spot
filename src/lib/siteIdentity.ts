@@ -1,3 +1,4 @@
+import { siteMatePreview } from './siteMatePreview';
 import type { DetectedSiteIdentity } from '../types/audit';
 import { inferBusinessType } from './businessType';
 
@@ -29,6 +30,7 @@ function titleCase(input: string): string {
 }
 
 function hostLabel(rawUrl: string): string {
+  if (siteMatePreview(rawUrl)) return '';
   try {
     const withProto = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     return new URL(withProto).hostname.toLowerCase().replace(/^www\./, '').split('.')[0] ?? '';
@@ -129,11 +131,12 @@ export function buildFallbackSiteIdentity(params: {
   websiteUrl: string;
   siteContext: string;
   titles?: string[];
+  hintBrand?: string;
 }): DetectedSiteIdentity {
-  const { websiteUrl, siteContext, titles = [] } = params;
+  const { websiteUrl, siteContext, titles = [], hintBrand } = params;
   const firstTitle = titles.find((title) => title.trim()) ?? titleFromSiteContext(siteContext);
   const brandName =
-    brandFromTitle(firstTitle, websiteUrl) || deriveBrandFromUrl(websiteUrl);
+    brandFromTitle(firstTitle, websiteUrl) || hintBrand || deriveBrandFromUrl(websiteUrl);
 
   return {
     brand_name: brandName,

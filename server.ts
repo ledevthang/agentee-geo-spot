@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -18,6 +19,7 @@ import {
   getServerCapabilities,
   recrawlTechnicalAndResynthesize,
   resumeStaleAudits,
+  runSiteMateAudit,
   saveHumanQALabel,
   translateAuditContent,
 } from './server/store.ts';
@@ -34,7 +36,7 @@ import {
   sessionMiddleware,
   setSessionOrg,
 } from './server/auth.ts';
-import { orgStore, type OrgRole } from './server/orgStore.ts';
+import { orgStore, type OrgMember, type OrgRole } from './server/orgStore.ts';
 import {
   createKeycloakUser,
   resetKeycloakPassword,
@@ -47,12 +49,18 @@ import {
   costStore,
 } from './server/costStore.ts';
 import {
+  AUDIT_LEVEL_ORDER,
+  AUDIT_LEVEL_TIME,
+  AUDIT_PLATFORMS,
+  DEFAULT_AUDIT_LEVEL,
   estimateResponseCount,
+  preferredPlatformsForLevel,
   getAuditLevelConfig,
   inferAuditLevel,
   normalizeAuditLevel,
   normalizePlatformsForLevel,
 } from './src/lib/auditLevels.ts';
+import { siteMatePreview } from './src/lib/siteMatePreview.ts';
 import { deriveBrandFromUrl } from './src/lib/siteIdentity.ts';
 import { validateQuestionBrandScope } from './src/lib/brandLeak.ts';
 import { computeAuditScores } from './src/lib/scoring.ts';
@@ -119,10 +127,189 @@ function requireAudit(req: express.Request, res: express.Response): AuditRun | n
   return run;
 }
 
+type AuditInput = Partial<AuditRunConfig> & { blueprint?: ReportBlueprint };
+type AuditAttribution = Pick<AuditRun, 'source' | 'created_by_member_id'> & { id?: string };
+
+async function createAudit(body: AuditInput, orgId: string, attribution?: AuditAttribution) {
+  const rawUrl = String(body.website_url ?? '').trim();
+
+  if (!rawUrl) throw new Error('Vui lòng nhập URL website cần audit.');
+
+  const validatedUrl = await validatePublicUrl(rawUrl);
+  if (attribution?.source === 'sitemate') {
+    if (siteMatePreview(validatedUrl.href)?.root !== validatedUrl.href) {
+      throw new Error('URL bản xem thử SiteMate không hợp lệ.');
+    }
+    const existing = auditStore.get(attribution.id!);
+    if (existing) return existing;
+  }
+  const brandName =
+    String(body.brand_name ?? '').trim() || deriveBrandFromUrl(validatedUrl.toString());
+  const market = String(body.market ?? '').trim() || 'Auto-detect';
+  const auditLevel = normalizeAuditLevel(body.audit_level);
+  const levelConfig = getAuditLevelConfig(auditLevel);
+
+  const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek']);
+  const requestedPlatforms = Array.isArray(body.platforms)
+    ? body.platforms.filter((p): p is AIPlatform => allowedPlatforms.has(p))
+    : [];
+  const capabilities = getServerCapabilities();
+  const normalizedPlatforms = normalizePlatformsForLevel(
+    requestedPlatforms,
+    auditLevel,
+    capabilities
+  );
+  if (attribution?.source === 'sitemate' && normalizedPlatforms.length === 0) {
+    throw new Error('GEOSpot chưa có nền tảng AI khả dụng.');
+  }
+  const platforms =
+    normalizedPlatforms.length > 0 ? normalizedPlatforms : (['claude'] as AIPlatform[]);
+
+  const config: AuditRunConfig = {
+    website_url: validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname),
+    brand_name: brandName,
+    brand_aliases: Array.isArray(body.brand_aliases)
+      ? body.brand_aliases.map((s) => String(s).trim()).filter(Boolean)
+      : [],
+    brand_domains: Array.isArray(body.brand_domains)
+      ? body.brand_domains.map((s) => String(s).trim()).filter(Boolean)
+      : [],
+    owned_products: Array.isArray(body.owned_products)
+      ? body.owned_products.map((s) => String(s).trim()).filter(Boolean)
+      : [],
+    competitors: Array.isArray(body.competitors)
+      ? body.competitors.map((s) => String(s).trim()).filter(Boolean)
+      : [],
+    market,
+    industry: String(body.industry ?? '').trim(),
+    question_count: levelConfig.question_count,
+    repeat_count: levelConfig.repeat_count,
+    platforms,
+    max_crawl_pages: levelConfig.max_crawl_pages,
+    selected_sections: Array.isArray(body.selected_sections)
+      ? body.selected_sections.map((s) => String(s))
+      : undefined,
+    audit_level: auditLevel,
+    retry_question_count: levelConfig.retry_question_count,
+    retry_runs: levelConfig.retry_runs,
+  };
+
+  const autoBlueprint =
+    body.blueprint ??
+    buildDeterministicFallbackBlueprint({
+      brandName: config.brand_name,
+      websiteUrl: config.website_url,
+      industry: config.industry,
+      market: config.market,
+      competitors: config.competitors,
+      platforms: config.platforms,
+    });
+
+  const created = auditStore.create(config, autoBlueprint, orgId, attribution);
+  if (created.source === 'sitemate') {
+    void runSiteMateAudit(created.id);
+  } else {
+    void executeCrawlAndQuestionsPipeline(created.id);
+  }
+  return created;
+}
+
+function siteMateAuditPayload(run: AuditRun) {
+  return {
+    id: run.id,
+    status: run.status,
+    progress_message: run.progress_message,
+    error_message: run.error_message,
+    created_at: run.created_at,
+    plan: run.synthesis && {
+      summary: run.synthesis.executive_summary,
+      items: run.synthesis.action_plan,
+    },
+  };
+}
+
+function mountSiteMateApi(app: express.Express) {
+  const router = express.Router();
+  const secret = process.env.SITEMATE_GEOSPOT_SECRET?.trim();
+  const digest = (value: string) => createHash('sha256').update(value).digest();
+  const expected = secret && digest(`Bearer ${secret}`);
+  type IntegrationLocals = { member: OrgMember };
+
+  router.use((req, res: express.Response<unknown, IntegrationLocals>, next) => {
+    if (!expected || !timingSafeEqual(digest(req.get('Authorization') ?? ''), expected)) {
+      res.status(401).json({ error: 'Không xác thực được kết nối SiteMate.' });
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    const email = req.get('X-Geospot-Account');
+    const member = email && orgStore.findMemberByEmail(email);
+    if (!member || member.status !== 'active') {
+      res.status(404).json({ error: 'Tài khoản GEOSpot chưa tồn tại hoặc đã bị vô hiệu hóa.' });
+      return;
+    }
+    res.locals.member = member;
+    next();
+  });
+
+  router.get('/config', (_req, res) => {
+    const capabilities = getServerCapabilities();
+    res.json({
+      platforms: AUDIT_PLATFORMS.filter(({ id }) => capabilities[id]),
+      default_level: DEFAULT_AUDIT_LEVEL,
+      levels: AUDIT_LEVEL_ORDER.map((level) => ({
+        ...getAuditLevelConfig(level),
+        estimated_time: AUDIT_LEVEL_TIME[level],
+        preferred_platforms: preferredPlatformsForLevel(level, capabilities),
+        responses_per_platform: estimateResponseCount(level, 1),
+      })),
+    });
+  });
+
+  const ownsAudit = (run: AuditRun | undefined, member: OrgMember): run is AuditRun =>
+    run?.source === 'sitemate' && run.created_by_member_id === member.id && run.org_id === member.org_id;
+
+  router.post('/audits', async (req, res: express.Response<unknown, IntegrationLocals>) => {
+    const key = req.body?.request_id;
+    if (typeof key !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key)) {
+      res.status(400).json({ error: 'Mã yêu cầu đánh giá không hợp lệ.' });
+      return;
+    }
+    const member = res.locals.member;
+    const id = `audit-sitemate-${key}`;
+    try {
+      const run = auditStore.get(id) ?? await createAudit(req.body, member.org_id, {
+        id,
+        source: 'sitemate',
+        created_by_member_id: member.id,
+      });
+      if (!ownsAudit(run, member)) {
+        res.status(404).json({ error: 'Không tìm thấy phiên đánh giá.' });
+        return;
+      }
+      res.status(202).json(siteMateAuditPayload(run));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Không thể khởi tạo phiên đánh giá.' });
+    }
+  });
+
+  router.get('/audits/:id', (req, res: express.Response<unknown, IntegrationLocals>) => {
+    const run = auditStore.get(req.params.id);
+    if (!ownsAudit(run, res.locals.member)) {
+      res.status(404).json({ error: 'Không tìm thấy phiên đánh giá.' });
+      return;
+    }
+    res.json(siteMateAuditPayload(run));
+  });
+
+  router.use((_req, res) => res.status(404).json({ error: 'Không tìm thấy API SiteMate.' }));
+  app.use('/api/integrations/sitemate', router);
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
+  mountSiteMateApi(app);
   app.use(sessionMiddleware());
 
   app.get('/api/health', (_req, res) => {
@@ -599,81 +786,11 @@ async function startServer() {
   app.post('/api/audits', async (req, res) => {
     try {
       const user = getSessionUser(req)!;
-      const body = req.body as Partial<AuditRunConfig> & { blueprint?: ReportBlueprint };
-      const rawUrl = String(body.website_url ?? '').trim();
-
-      if (!rawUrl) {
-        res.status(400).json({ error: 'Vui lòng nhập URL website cần audit.' });
-        return;
-      }
-
-      const validatedUrl = await validatePublicUrl(rawUrl);
-      const brandName =
-        String(body.brand_name ?? '').trim() || deriveBrandFromUrl(validatedUrl.toString());
-      const market = String(body.market ?? '').trim() || 'Auto-detect';
-      const auditLevel = normalizeAuditLevel(body.audit_level);
-      const levelConfig = getAuditLevelConfig(auditLevel);
-
-      const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek']);
-      const requestedPlatforms = Array.isArray(body.platforms)
-        ? body.platforms.filter((p): p is AIPlatform => allowedPlatforms.has(p))
-        : [];
-      const capabilities = getServerCapabilities();
-      const normalizedPlatforms = normalizePlatformsForLevel(
-        requestedPlatforms,
-        auditLevel,
-        capabilities
-      );
-      const platforms =
-        normalizedPlatforms.length > 0 ? normalizedPlatforms : (['claude'] as AIPlatform[]);
-
-      const config: AuditRunConfig = {
-        website_url: validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname),
-        brand_name: brandName,
-        brand_aliases: Array.isArray(body.brand_aliases)
-          ? body.brand_aliases.map((s) => String(s).trim()).filter(Boolean)
-          : [],
-        brand_domains: Array.isArray(body.brand_domains)
-          ? body.brand_domains.map((s) => String(s).trim()).filter(Boolean)
-          : [],
-        owned_products: Array.isArray(body.owned_products)
-          ? body.owned_products.map((s) => String(s).trim()).filter(Boolean)
-          : [],
-        competitors: Array.isArray(body.competitors)
-          ? body.competitors.map((s) => String(s).trim()).filter(Boolean)
-          : [],
-        market,
-        industry: String(body.industry ?? '').trim(),
-        question_count: levelConfig.question_count,
-        repeat_count: levelConfig.repeat_count,
-        platforms,
-        max_crawl_pages: levelConfig.max_crawl_pages,
-        selected_sections: Array.isArray(body.selected_sections)
-          ? body.selected_sections.map((s) => String(s))
-          : undefined,
-        audit_level: auditLevel,
-        retry_question_count: levelConfig.retry_question_count,
-        retry_runs: levelConfig.retry_runs,
-      };
-
-      const autoBlueprint =
-        body.blueprint ??
-        buildDeterministicFallbackBlueprint({
-          brandName: config.brand_name,
-          websiteUrl: config.website_url,
-          industry: config.industry,
-          market: config.market,
-          competitors: config.competitors,
-          platforms: config.platforms,
-        });
-
-      const created = auditStore.create(config, autoBlueprint, user.org_id);
-      // Kick off crawl + question generation in background
-      void executeCrawlAndQuestionsPipeline(created.id);
-
+      const member = orgStore.findMemberBySub(user.sub) ?? orgStore.findMemberByEmail(user.email);
+      const created = await createAudit(req.body, user.org_id, { created_by_member_id: member?.id });
       res.status(201).json({
         audit: created,
-        cost_estimate: buildCostEstimate(auditLevel, platforms.length),
+        cost_estimate: buildCostEstimate(created.config.audit_level ?? 'medium', created.config.platforms.length),
       });
     } catch (err) {
       res.status(400).json({

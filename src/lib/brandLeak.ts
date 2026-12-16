@@ -1,3 +1,4 @@
+import { siteMatePreview } from './siteMatePreview';
 import { detectBrandMention, extractHostname } from './scoring';
 import type { QuestionCategory } from '../types/audit';
 
@@ -36,6 +37,7 @@ function buildBrandTerms(input: BrandScopeInput): string[] {
 
   const domains = [input.websiteUrl ?? '', ...(input.brandDomains ?? [])];
   for (const domain of domains) {
+    if (siteMatePreview(domain)) continue;
     const host = extractHostname(domain);
     if (!host) continue;
     add(host);

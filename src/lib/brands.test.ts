@@ -38,6 +38,14 @@ test('normalizes brand keys from URLs', () => {
   assert.equal(brandKeyFromUrl('http://lisanguyenbeauty.com.my/'), 'lisanguyenbeauty.com.my');
 });
 
+test('separates SiteMate brands sharing a preview host', () => {
+  const first = `https://sitemate.test/p/geo-preview/first/${'a'.repeat(64)}/`;
+  const second = `https://sitemate.test/p/geo-preview/second/${'b'.repeat(64)}/`;
+  assert.equal(brandKeyFromUrl(first), 'sitemate.test/geo-preview/first');
+  assert.notEqual(brandKeyFromUrl(first), brandKeyFromUrl(second));
+  assert.notEqual(brandKeyFromUrl(first), brandKeyFromUrl('https://sitemate.test'));
+});
+
 test('groups audits by brand and sorts newest first', () => {
   const brands = groupAuditsByBrand([
     audit({ id: 'old', created_at: '2026-11-20T10:00:00Z', geo_total: 40 }),

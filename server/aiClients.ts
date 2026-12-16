@@ -660,6 +660,7 @@ Hãy đọc URL và ngữ cảnh website bên dưới, rồi xác định:
 - confidence: 0-1.
 
 URL: ${websiteUrl}
+Nếu URL nằm dưới /p/geo-preview/, tên miền đang lưu trữ bản xem thử và không đại diện cho thương hiệu.
 Gợi ý tên ban đầu: ${hintBrand || 'Chưa có'}
 
 Ngữ cảnh website:
@@ -2893,6 +2894,7 @@ Yêu cầu đầu ra JSON:
 - strengths: 2-4 điểm mạnh cần giữ.
 - weaknesses: 2-4 điểm yếu cốt lõi, mỗi điểm yếu 2-3 câu theo hướng dẫn ở trên; không đặt mã D1–D6 ở đầu câu.
 - action_plan: ${actionPlanTarget} đầu việc ưu tiên (category: 'technical' | 'content' | 'brand', priority: 'high' | 'medium' | 'low', effort: 'S' | 'M' | 'L'). Mỗi việc phải gắn với một phát hiện kỹ thuật hoặc chỉ số cụ thể và nêu nền tảng/dữ liệu cụ thể theo loại hình.
+- Mỗi hạng mục action_plan có target: 'website' nếu toàn bộ việc có thể hoàn thành bằng cách sửa tệp/nội dung của website đang đánh giá, hoặc 'external' nếu cần chỉnh tài khoản, cấu hình hạ tầng hoặc đăng nội dung bên ngoài website. Tách hai loại việc thành các hạng mục riêng.
 - competitor_analysis: object gồm headline (1 câu dễ hiểu), leader (tên đối thủ dẫn đầu hoặc "Chưa xác định"), closest_rival (đối thủ gần nhất), why_they_win (2-4 gạch đầu dòng nêu lý do và số liệu), where_you_win (1-3 gạch đầu dòng), actions (2-3 việc cần làm để cạnh tranh tốt hơn), confidence (0..1). Nếu không đủ dữ liệu, ghi rõ "Chưa đủ dữ liệu" thay vì bịa.
 - Mode báo cáo: ${config.audit_level ?? 'medium'}. Low chỉ cần vấn đề cốt lõi; Medium đủ 10 recommendations; High chi tiết, có thứ tự thực thi và KPI.`;
 
@@ -2952,6 +2954,7 @@ Yêu cầu đầu ra JSON:
                           effort: { type: Type.STRING },
                           rationale: { type: Type.STRING },
                           evidence_ref: { type: Type.STRING },
+                          target: { type: Type.STRING, enum: ['website', 'external'] },
                         },
                         required: [
                           'code',
@@ -2962,6 +2965,7 @@ Yêu cầu đầu ra JSON:
                           'effort',
                           'rationale',
                           'evidence_ref',
+                          'target',
                         ],
                       },
                     },
@@ -3011,7 +3015,7 @@ Yêu cầu đầu ra JSON:
 
   if (!parsed) {
     const fallbackText = await callFallbackJsonProvider(
-      `${prompt}\n\nTrả về JSON object với đúng các khóa: executive_summary, top_findings, strengths, weaknesses, action_plan (mỗi item có code, title, description, category, priority, effort, rationale, evidence_ref), competitor_analysis (headline, leader, closest_rival, why_they_win, where_you_win, actions, confidence).`
+      `${prompt}\n\nTrả về JSON object với đúng các khóa: executive_summary, top_findings, strengths, weaknesses, action_plan (mỗi item có code, title, description, category, priority, effort, rationale, evidence_ref, target), competitor_analysis (headline, leader, closest_rival, why_they_win, where_you_win, actions, confidence).`
     );
     if (fallbackText) {
       try {
