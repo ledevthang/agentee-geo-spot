@@ -149,11 +149,14 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
   const auditLevel = normalizeAuditLevel(body.audit_level);
   const levelConfig = getAuditLevelConfig(auditLevel);
 
-  const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek']);
+  const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek', 'google_ai_mode']);
   const requestedPlatforms = Array.isArray(body.platforms)
     ? body.platforms.filter((p): p is AIPlatform => allowedPlatforms.has(p))
     : [];
   const capabilities = getServerCapabilities();
+  if (requestedPlatforms.includes('google_ai_mode') && !capabilities.google_ai_mode) {
+    throw new Error('Google AI Mode cần cấu hình DataForSEO.');
+  }
   const normalizedPlatforms = normalizePlatformsForLevel(
     requestedPlatforms,
     auditLevel,
@@ -760,7 +763,7 @@ async function startServer() {
       const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
       const brandName =
         String(body.brand_name ?? '').trim() || deriveBrandFromUrl(normalizedUrl);
-      const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek']);
+      const allowedPlatforms = new Set<AIPlatform>(['gemini', 'chatgpt', 'claude', 'deepseek', 'google_ai_mode']);
       const platforms = Array.isArray(body.platforms)
         ? body.platforms.filter((p): p is AIPlatform => allowedPlatforms.has(p))
         : (['gemini', 'chatgpt', 'claude', 'deepseek'] as AIPlatform[]);

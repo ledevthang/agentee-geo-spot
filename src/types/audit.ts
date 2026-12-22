@@ -13,7 +13,7 @@ export type AuditStatus =
   | 'failed'
   | 'partial';
 
-export type AIPlatform = 'gemini' | 'chatgpt' | 'claude' | 'deepseek';
+export type AIPlatform = 'gemini' | 'chatgpt' | 'claude' | 'deepseek' | 'google_ai_mode';
 
 export type AuditLevel = 'low' | 'medium' | 'high';
 
@@ -537,5 +537,6 @@ export interface ServerCapabilities {
   chatgpt: boolean;
   claude: boolean;
   deepseek: boolean;
+  google_ai_mode: boolean;
   preferred?: AIPlatform;
 }

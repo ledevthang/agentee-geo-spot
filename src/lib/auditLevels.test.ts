@@ -18,6 +18,7 @@ const allCapabilities: ServerCapabilities = {
   chatgpt: true,
   claude: true,
   deepseek: true,
+  google_ai_mode: false,
   preferred: 'claude',
 };
 
@@ -124,4 +125,13 @@ test('accepts explicit low/high levels', () => {
   assert.equal(normalizeAuditLevel('low'), 'low');
   assert.equal(normalizeAuditLevel('high'), 'high');
   assert.equal(AUDIT_LEVELS.high.level, 'high');
+});
+
+test('Google AI Mode stays opt-in and is distinct from Gemini', () => {
+  const caps = { ...allCapabilities, gemini: true, google_ai_mode: true };
+  assert.deepEqual(normalizePlatformsForLevel(['gemini', 'google_ai_mode'], 'low', caps),
+    ['gemini', 'google_ai_mode']);
+  const limited = { ...caps, claude: false, deepseek: false, gemini: false };
+  assert.deepEqual(normalizePlatformsForLevel([], 'high', limited), ['chatgpt']);
+  assert.deepEqual(normalizePlatformsForLevel(['google_ai_mode'], 'high', limited), ['google_ai_mode']);
 });

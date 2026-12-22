@@ -34,6 +34,7 @@ const SHORT_AI_NAME: Record<string, string> = {
   gemini: 'Gemini',
   claude: 'Claude',
   deepseek: 'DeepSeek',
+  google_ai_mode: 'Google AI Mode',
 };
 
 function cleanShortQuote(text: string | undefined, maxLen = 110): string {

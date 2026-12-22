@@ -56,6 +56,7 @@ export function NewAuditModal({
     capabilities.chatgpt,
     capabilities.claude,
     capabilities.deepseek,
+    capabilities.google_ai_mode,
     capabilities.preferred ?? '',
   ].join('|');
 
@@ -379,7 +380,11 @@ export function NewAuditModal({
                           >
                             <Check className="h-3 w-3" />
                           </span>
-                          <span className="text-[12px] font-semibold text-ink">{platform.label}</span>
+                          <span className="text-[12px] font-semibold text-ink">{platform.label}
+                            {platform.id === 'google_ai_mode' && (
+                              <span className="block text-xs font-normal">DataForSEO · Tính phí theo truy vấn</span>
+                            )}
+                          </span>
                         </span>
                         {platform.id === capabilities.preferred && (
                           <span className="rounded-pill bg-teal-light px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-brand-dark">
@@ -394,7 +399,9 @@ export function NewAuditModal({
                   {selectedLevel.label} gợi ý <strong>{selectedLevel.default_platforms}</strong> nền tảng,
                   tối đa <strong>{selectedLevel.max_platforms}</strong>; bạn có thể chọn 1–{selectedLevel.max_platforms} tùy nhu cầu
                   · dự kiến <strong>~{estimateResponseCount(auditLevel, platforms.length)} response</strong>.
-                  Chi phí tăng theo số nền tảng; mỗi nền tảng dùng web search riêng.
+                  {allPlatformsSelected && availablePlatforms.length > maxPlatforms
+                    ? ' Bỏ chọn một nền tảng để chọn nền tảng khác.'
+                    : ' Chi phí tăng theo số nền tảng.'}
                 </p>
               </div>
 

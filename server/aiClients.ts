@@ -1,3 +1,4 @@
+import { fetchGoogleAiMode, hasDataForSeoCredentials } from './dataForSeo.ts';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   detectBrandMention,
@@ -171,6 +172,7 @@ const PLATFORM_MIN_INTERVAL_MS: Record<AIPlatform, number> = {
   chatgpt: 250,
   claude: 250,
   deepseek: 250,
+  google_ai_mode: 500,
 };
 
 async function schedulePlatformCall<T>(platform: AIPlatform, fn: () => Promise<T>): Promise<T> {
@@ -1216,7 +1218,9 @@ export async function collectSingleAIResponse(params: {
   // fresh answers instead of reusing a cheaper mode's responses.
   // (Adding the field rotates the namespace, so pre-existing entries stop matching.)
   const cacheModelTag =
-    platform === 'chatgpt'
+    platform === 'google_ai_mode'
+      ? 'google-ai-mode'
+      : platform === 'chatgpt'
       ? OPENAI_MODEL
       : platform === 'gemini'
       ? GEMINI_PRIMARY_MODEL
@@ -1232,6 +1236,7 @@ export async function collectSingleAIResponse(params: {
     platform,
     modelTag: cacheModelTag,
     collectionPrompt,
+    ...(platform === 'google_ai_mode' ? { market, query: question.text.trim() } : {}),
     websiteUrl,
     runIndex,
     searchBudget: effectiveSearchBudget,
@@ -1263,11 +1268,47 @@ export async function collectSingleAIResponse(params: {
       latency_ms: 5,
       ...collectionMeta,
       served_from_cache: true,
+      provider_cost_usd: 0,
       web_search_enabled:
         typeof cachedRecord.web_search_enabled === 'boolean'
           ? cachedRecord.web_search_enabled
           : true,
     };
+  }
+
+  if (platform === 'google_ai_mode') {
+    const result: AIResponseRecord = {
+      ...collectionMeta,
+      id: baseId, question_id: question.id, platform, model: cacheModelTag,
+      run_index: runIndex, timestamp: new Date().toISOString(),
+      raw_response: '', citations: [], tokens_in: 0, tokens_out: 0,
+      latency_ms: 0, status: 'error', web_search_enabled: true,
+    };
+    if (!hasDataForSeoCredentials()) {
+      return { ...result, status: 'missing_key', error_message: 'Chưa cấu hình DataForSEO.' };
+    }
+    try {
+      // Send the user's search query without chat instructions or injected brand context.
+      const answer = await schedulePlatformCall(platform, () =>
+        fetchGoogleAiMode(question.text, market)
+      );
+      result.provider_cost_usd = answer.cost;
+      result.web_search_count = 1;
+      result.web_search_used = true;
+      result.error_message = answer.error;
+      if (answer.text) {
+        result.raw_response = answer.text;
+        result.citations = await resolveAndVerifyCitations(answer.citations, websiteUrl, {
+          brandDomains: brandScope.brandDomains,
+        });
+        result.status = 'success';
+      }
+    } catch (error) {
+      result.error_message = error instanceof Error ? error.message : 'Lỗi Google AI Mode.';
+    }
+    result.latency_ms = Date.now() - startedAt;
+    if (result.status === 'success') aiCache.setResponse(responseCacheKey, result, orgId);
+    return result;
   }
 
   if (platform === 'gemini') {

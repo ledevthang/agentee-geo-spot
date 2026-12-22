@@ -49,7 +49,7 @@ function roundMoney(value: number): number {
 }
 
 export function providerForPlatform(platform: string, model: string): CostProvider {
-  if (platform === 'dataforseo') return 'dataforseo';
+  if (platform === 'dataforseo' || platform === 'google_ai_mode') return 'dataforseo';
   if (platform === 'chatgpt' || model.toLowerCase().startsWith('gpt-')) return 'openai';
   if (platform === 'claude' || model.toLowerCase().startsWith('claude-')) return 'anthropic';
   if (platform === 'gemini' || model.toLowerCase().includes('gemini')) return 'google';
@@ -201,7 +201,8 @@ export function recordCollectionCost(params: {
   if (
     params.response.status === 'success' &&
     params.response.tokens_in === 0 &&
-    params.response.tokens_out === 0
+    params.response.tokens_out === 0 &&
+    !params.response.provider_cost_usd
   ) {
     return null;
   }

@@ -75,6 +75,7 @@ export default function App() {
     chatgpt: false,
     claude: false,
     deepseek: false,
+    google_ai_mode: false,
   });
   const [loadingList, setLoadingList] = useState(true);
   const [newModalOpen, setNewModalOpen] = useState(false);
@@ -98,7 +99,7 @@ export default function App() {
     activeBrand && activeAudit ? momentumForAudit(activeBrand, activeAudit.id) : null;
   const auditBrandMetric = auditMomentum !== null ? { delta: auditMomentum } : undefined;
   const providerReady =
-    capabilities.gemini || capabilities.chatgpt || capabilities.claude || capabilities.deepseek;
+    capabilities.gemini || capabilities.chatgpt || capabilities.claude || capabilities.deepseek || capabilities.google_ai_mode;
   const userInitials = (me?.user.name || me?.user.email || '?')
     .trim()
     .split(/\s+/)

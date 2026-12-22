@@ -1,3 +1,4 @@
+import { hasDataForSeoCredentials } from './dataForSeo.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { computeAuditScores } from '../src/lib/scoring.ts';
@@ -257,6 +258,7 @@ export function getServerCapabilities(): ServerCapabilities {
       geminiSearchReady,
     chatgpt: Boolean(process.env.OPENAI_API_KEY),
     claude: Boolean(process.env.ANTHROPIC_API_KEY) && process.env.CLAUDE_READY !== 'false',
+    google_ai_mode: hasDataForSeoCredentials(),
     deepseek: Boolean(process.env.DEEPSEEK_API_KEY || process.env.OPENROUTER_API_KEY),
   };
   const requestedPreferred = process.env.PREFERRED_COLLECTION_PLATFORM;

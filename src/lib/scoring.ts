@@ -120,6 +120,7 @@ export const PLATFORM_LABELS: Record<AIPlatform, string> = {
   chatgpt: 'ChatGPT (Web Search)',
   claude: 'Claude (Web Search)',
   deepseek: 'DeepSeek',
+  google_ai_mode: 'Google AI Mode',
 };
 
 export function getTechnicalReadinessTier(score: number): string {

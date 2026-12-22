@@ -146,7 +146,7 @@ export function EvidenceQATab({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 rounded-pill border border-hairline bg-canvas p-1">
-            {(['ALL', 'gemini', 'chatgpt', 'claude', 'deepseek'] as const).map((p) => (
+            {(['ALL', 'gemini', 'chatgpt', 'claude', 'deepseek', 'google_ai_mode'] as const).map((p) => (
               <button
                 key={p}
                 type="button"
@@ -154,7 +154,7 @@ export function EvidenceQATab({
                 onClick={() => setPlatformFilter(p)}
                 className={`ui-tab ${platformFilter === p ? 'ui-tab-active' : ''}`}
               >
-                {p === 'ALL' ? 'Tất cả AI' : p.toUpperCase()}
+                {p === 'ALL' ? 'Tất cả AI' : p === 'google_ai_mode' ? 'Google AI Mode' : p.toUpperCase()}
               </button>
             ))}
           </div>

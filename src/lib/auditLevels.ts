@@ -65,6 +65,7 @@ export const AUDIT_PLATFORMS: Array<{ id: AIPlatform; label: string }> = [
   { id: 'gemini', label: 'Gemini (Google Search)' },
   { id: 'chatgpt', label: 'ChatGPT (Web Search)' },
   { id: 'claude', label: 'Claude (Web Search)' },
+  { id: 'google_ai_mode', label: 'Google AI Mode' },
   { id: 'deepseek', label: 'DeepSeek (Web Search)' },
 ];
 
@@ -111,7 +112,7 @@ const DEFAULT_PLATFORM_PRIORITY: AIPlatform[] = ['chatgpt', 'claude', 'deepseek'
 const LOW_PLATFORM_PRIORITY: AIPlatform[] = ['chatgpt', 'deepseek', 'claude', 'gemini'];
 
 export function getAvailablePlatforms(capabilities: ServerCapabilities): AIPlatform[] {
-  return DEFAULT_PLATFORM_PRIORITY.filter((platform) => capabilities[platform]);
+  return AUDIT_PLATFORMS.map(({ id }) => id).filter((platform) => capabilities[platform]);
 }
 
 export function preferredPlatformsForLevel(
@@ -136,12 +137,11 @@ export function normalizePlatformsForLevel(
   const preferred = preferredPlatformsForLevel(level, capabilities);
   const selected = Array.from(new Set(requested)).filter(
     (platform): platform is AIPlatform =>
-      available.includes(platform) &&
-      (config.max_platforms <= 0 || DEFAULT_PLATFORM_PRIORITY.includes(platform))
+      available.includes(platform)
   );
 
   if (selected.length === 0) {
-    return preferred.length > 0 ? preferred : available.slice(0, config.max_platforms);
+    return preferred;
   }
 
   if (selected.length <= config.max_platforms) return selected;

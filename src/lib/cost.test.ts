@@ -155,3 +155,30 @@ test('summarizeOrgCosts groups spend by audit run for organization reconciliatio
   assert.equal(overview.runs[1].calls, 2);
   assert.equal(overview.runs[1].cost_usd, 0.5);
 });
+
+test('Google AI Mode charges the DataForSEO amount once even with zero tokens', async t => {
+  const { costStore, recordCollectionCost } = await import('../../server/costStore.ts');
+  const append = t.mock.method(costStore, 'append', (event: unknown) => event);
+  t.mock.method(costStore, 'getPricing', () => pricing);
+  const params: Parameters<typeof recordCollectionCost>[0] = {
+    orgId: 'test', auditId: 'test',
+    config: {
+      website_url: 'https://example.org', brand_name: 'Example', brand_aliases: [],
+      competitors: [], market: 'Vietnam', industry: '', question_count: 1, repeat_count: 1,
+      platforms: ['google_ai_mode'], max_crawl_pages: 1,
+    },
+    response: {
+      id: 'response', question_id: 'question', platform: 'google_ai_mode', model: 'google-ai-mode',
+      timestamp: new Date().toISOString(), run_index: 1, raw_response: 'Example',
+      citations: [], tokens_in: 0, tokens_out: 0, latency_ms: 100, status: 'success',
+      provider_cost_usd: 0.01,
+    },
+  };
+  const event = recordCollectionCost(params);
+  assert.equal(event?.provider, 'dataforseo');
+  assert.equal(event?.total_cost_usd, 0.01);
+  params.response.served_from_cache = true;
+  params.response.provider_cost_usd = 0;
+  assert.equal(recordCollectionCost(params), null);
+  assert.equal(append.mock.callCount(), 1);
+});

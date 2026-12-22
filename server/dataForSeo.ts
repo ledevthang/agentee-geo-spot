@@ -460,3 +460,66 @@ export async function fetchReviewPlatformProfiles(params: {
   REVIEW_CACHE.set(cacheKey, { at: Date.now(), result });
   return result;
 }
+
+interface ModeItem {
+  type?: string;
+  markdown?: string;
+  text?: string;
+  references?: { url?: string; title?: string }[];
+  items?: ModeItem[];
+}
+
+interface ModeResult {
+  status_code: number;
+  cost?: number;
+  tasks?: {
+    status_code: number;
+    cost?: number;
+    result?: { items?: ModeItem[] }[];
+  }[];
+}
+
+export async function fetchGoogleAiMode(query: string, market: string) {
+  const auth = basicAuth();
+  if (!auth || !hasDataForSeoCredentials()) throw new Error('Chưa cấu hình DataForSEO.');
+  const languages: Record<string, string> = {
+    english: 'en', japanese: 'ja', korean: 'ko', chinese: 'zh-CN',
+  };
+  const locale = market.split(/\s*[–—]\s*|\s+-\s+/)[1]?.trim().toLowerCase();
+  const language = languages[locale] ?? marketLanguage(market, query);
+  const country = marketCountry(market, query) ?? (language === 'vi' ? 'Vietnam' : 'United States');
+  const response = await fetch(`${DATAFORSEO_BASE}/serp/google/ai_mode/live/advanced`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(90000),
+    body: JSON.stringify([{
+      keyword: query.trim(),
+      location_name: country === 'Korea' ? 'South Korea' : country,
+      language_code: language,
+    }]),
+  });
+  if (!response.ok) throw new Error(`DataForSEO HTTP ${response.status}`);
+  const data = await response.json() as ModeResult;
+  const task = data.tasks?.[0];
+  const cost = data.cost ?? task?.cost;
+  const code = data.status_code === 20000 ? task?.status_code : data.status_code;
+  const answer = code === 20000
+    ? task?.result?.[0]?.items?.find(item => item.type === 'ai_overview')
+    : undefined;
+  const sources = new Map<string, { url: string; title: string }>();
+  function readItem(item: ModeItem): string {
+    for (const ref of item.references ?? []) {
+      if (ref.url && /^https?:\/\//i.test(ref.url)) {
+        sources.set(ref.url, { url: ref.url, title: ref.title || ref.url });
+      }
+    }
+    const children = item.items?.map(readItem).filter(Boolean).join('\n');
+    return item.text?.trim() || item.markdown?.trim() || children || '';
+  }
+  const text = answer ? readItem(answer) : '';
+  return {
+    text, cost, citations: [...sources.values()],
+    error: code !== 20000 ? `DataForSEO lỗi ${code ?? 'không xác định'}`
+      : !text ? 'Google AI Mode không trả về câu trả lời.' : undefined,
+  };
+}

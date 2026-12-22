@@ -100,3 +100,32 @@ test('review profile matching does not confuse appchat.ai with appchat.asia', ()
     false
   );
 });
+
+test('Google AI Mode requests localized search and preserves citations, costs and errors', async t => {
+  const { fetchGoogleAiMode } = await import('./dataForSeo.ts');
+  const original = process.env;
+  process.env = { ...original, DATAFORSEO_LOGIN: 'test', DATAFORSEO_PASSWORD: 'test', DATAFORSEO_ENABLED: 'true' };
+  t.after(() => { process.env = original; });
+  const ref = { url: 'https://example.org/', title: 'Example' };
+  let code = 20000;
+  let markdown = 'Answer';
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    assert.equal(url, 'https://api.dataforseo.com/v3/serp/google/ai_mode/live/advanced');
+    assert.deepEqual(JSON.parse(String(options.body)), [{
+      keyword: 'Mua ở đâu?', location_name: 'Vietnam', language_code: 'vi',
+    }]);
+    return Response.json({ status_code: 20000, cost: 0.01, tasks: [{
+      status_code: code, result: [{ items: [{
+        type: 'ai_overview', markdown, references: [ref], items: [{ references: [ref] }],
+      }] }],
+    }] });
+  });
+  const query = () => fetchGoogleAiMode('Mua ở đâu?', 'Việt Nam – Tiếng Việt');
+  assert.deepEqual(await query(), { text: 'Answer', citations: [ref], cost: 0.01, error: undefined });
+  markdown = '';
+  assert.ok((await query()).error);
+  code = 40501;
+  assert.match((await query()).error!, /40501/);
+  process.env.DATAFORSEO_ENABLED = 'false';
+  await assert.rejects(query(), /DataForSEO/);
+});
