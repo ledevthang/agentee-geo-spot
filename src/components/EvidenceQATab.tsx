@@ -146,7 +146,7 @@ export function EvidenceQATab({
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-pill border border-hairline bg-canvas p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-card sm:rounded-pill border border-hairline bg-canvas p-1">
             {(['ALL', 'gemini', 'chatgpt', 'claude', 'deepseek', 'google_ai_mode'] as const).map((p) => (
               <button
                 key={p}
@@ -160,7 +160,7 @@ export function EvidenceQATab({
             ))}
           </div>
 
-          <div className="flex items-center gap-1 rounded-pill border border-hairline bg-canvas p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-card sm:rounded-pill border border-hairline bg-canvas p-1">
             {(
               [
                 { id: 'ALL', label: 'Mọi câu trả lời' },

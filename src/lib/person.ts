@@ -36,6 +36,34 @@ export function contains(text: string, value?: string) {
   const term = normalize(value);
   return !!term && (' ' + normalize(text) + ' ').includes(' ' + term + ' ');
 }
+export const profileLabels = {
+  name: 'Họ và tên',
+  role: 'Chức danh',
+  industry: 'Chuyên môn',
+  market: 'Thị trường',
+  aliases: 'Nghệ danh, tên khác',
+  organization: 'Tổ chức',
+  audience: 'Khách hàng mục tiêu',
+  positioning: 'Định vị mong muốn',
+  profiles: 'URL hồ sơ công khai',
+  peers: 'Chuyên gia cùng ngành',
+};
+export type ProfileFields = Partial<Record<keyof typeof profileLabels, string>>;
+export function profileFields(c: AuditRunConfig): ProfileFields {
+  const p = c.person_profile;
+  return {
+    name: p?.missing?.includes('name') ? '' : c.brand_name,
+    role: p?.role,
+    industry: c.industry,
+    market: c.market,
+    aliases: c.brand_aliases.join(', '),
+    organization: p?.organization,
+    audience: p?.audience,
+    positioning: p?.positioning,
+    profiles: p?.profiles?.join(', '),
+    peers: c.competitors.join(', '),
+  };
+}
 export function topics(c: AuditRunConfig) {
   return [
     ...new Set(
@@ -76,9 +104,11 @@ export function groupFor(category: QuestionCategory, group?: PersonGroup): Perso
   return category === 'buying_advice' ? 'recommendation' : 'discovery';
 }
 export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
-  const name = c.brand_name,
+  const name = c.person_profile?.missing?.includes('name')
+      ? 'người đứng sau website ' + c.website_url
+      : c.brand_name,
     field = c.industry,
-    place = c.market;
+    place = c.market ? ' tại ' + c.market : '';
   const audience = c.person_profile?.audience || 'khách hàng';
   const peer = c.competitors.join(', ') || 'các chuyên gia cùng ngành';
   const templates: Record<PersonGroup, string[]> = {
@@ -101,14 +131,14 @@ export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
       'Tôi nên theo dõi ai để học về ',
       'Những ai có kinh nghiệm thực tế về ',
       'Ai đang đào tạo về ',
-    ].map((s) => s + field + ' tại ' + place + '?'),
+    ].map((s) => s + field + place + '?'),
     recommendation: [
       'Nên mời ai tư vấn',
       'Ai phù hợp để đào tạo',
       'Hãy giới thiệu một cố vấn',
       'Nên hợp tác với chuyên gia nào',
       'Nên thuê ai hỗ trợ triển khai',
-    ].map((s) => s + ' về ' + field + ' cho ' + audience + ' tại ' + place + '?'),
+    ].map((s) => s + ' về ' + field + ' cho ' + audience + place + '?'),
     comparison: [
       'So sánh chuyên môn của ',
       'So sánh kinh nghiệm dự án của ',
@@ -120,19 +150,48 @@ export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
       'Có thể kiểm chứng thành tựu của ' + name + ' từ những nguồn nào?',
     ],
   };
+  if (!c.industry) {
+    // Without a topic, generic discovery would measure an unrelated industry.
+    templates.discovery = [
+      'Website này giới thiệu những lĩnh vực nào?',
+      'Các bài viết tập trung vào chủ đề gì?',
+      'Có hồ sơ diễn giả nào được công bố?',
+      'Những dự án nào có nguồn xác thực?',
+      'Có công bố nghiên cứu nào?',
+      'Có chương trình đào tạo nào?',
+    ].map((q) =>
+      c.website_url && !c.person_profile?.missing?.includes('name')
+        ? q + ' Tham khảo ' + c.website_url
+        : q,
+    );
+    templates.recommendation = [
+      'Có thể liên hệ tư vấn bằng cách nào?',
+      'Ai phụ trách đào tạo?',
+      'Dịch vụ dành cho ai?',
+      'Có thể mời ai chia sẻ chuyên môn?',
+      'Có ví dụ hợp tác nào?',
+    ].map((q) =>
+      c.website_url && !c.person_profile?.missing?.includes('name')
+        ? q + ' Tham khảo ' + c.website_url
+        : q,
+    );
+  }
   const counts = c.question_count === 10 ? [2, 2, 2, 2, 1, 1] : [4, 4, 6, 5, 3, 3];
   const result: AuditQuestion[] = [];
   for (let pass = 0; pass < (c.question_count === 50 ? 2 : 1); pass++) {
     (Object.keys(templates) as PersonGroup[]).forEach((group, i) => {
-      const category = categoryFor(group);
-      for (const query of templates[group].slice(0, counts[i])) {
+      const actualGroup =
+        !c.industry && (group === 'discovery' || group === 'recommendation') ? 'evidence' : group;
+      const category = categoryFor(actualGroup);
+      for (const template of templates[group].slice(0, counts[i])) {
+        const query = actualGroup !== group ? name + ' — ' + template : template;
         const text = pass ? query + ' Ưu tiên thông tin trong 12 tháng gần nhất và dẫn nguồn.' : query;
         const scope = personScope(c, text, category);
         result.push({
           id: 'person-' + (result.length + 1),
           text,
           category,
-          person_group: group,
+          person_group: actualGroup,
           has_brand_name: scope.hasBrandName,
           approved: !scope.flags.length,
           validation_flags: scope.flags,
@@ -193,17 +252,20 @@ export function personAnalysis(
   });
   const corroborated =
     contains(context, p.role) || contains(context, p.organization) || matchedTopics.length > 0;
-  const identity: PersonEvidence['identity'] = !lines.length
-    ? 'absent'
-    : judgment?.identity === 'conflict'
-      ? 'conflict'
-      : denied ||
-          !corroborated ||
-          (!judgment && !contains(context, p.organization) && !contains(context, p.role)) ||
-          a.brand_mention_type === 'negative_absence' ||
-          (judgment && judgment.identity !== 'match')
-        ? 'uncertain'
-        : 'match';
+  const unknown = c.person_profile?.missing?.includes('name');
+  const identity: PersonEvidence['identity'] = unknown
+    ? 'uncertain'
+    : !lines.length
+      ? 'absent'
+      : judgment?.identity === 'conflict'
+        ? 'conflict'
+        : denied ||
+            !corroborated ||
+            (!judgment && !contains(context, p.organization) && !contains(context, p.role)) ||
+            a.brand_mention_type === 'negative_absence' ||
+            (judgment && judgment.identity !== 'match')
+          ? 'uncertain'
+          : 'match';
   const match = identity === 'match';
   const sources: PersonEvidence['sources'] = [];
   if (match)
@@ -282,6 +344,10 @@ export function personalScore(
     ];
     const relevant = approved.filter((q) => groups[i].includes(groupFor(q.category, q.person_group)));
     const rows = samples.filter((r) => relevant.includes(map.get(r.question_id)!));
+    const assessable =
+      !c.person_profile?.missing?.includes('name') &&
+      !!(c.industry || c.person_profile?.role || c.person_profile?.organization) &&
+      (i !== 2 || topics(c).length > 0);
     const hits = rows.filter((r) => {
       const a = r.analysis!,
         p = a.person!;
@@ -307,10 +373,10 @@ export function personalScore(
       hits,
       count: rows.length,
       expected: relevant.length * c.platforms.length * c.repeat_count,
-      value: rows.length ? Math.round((100 * hits) / rows.length) : null,
+      value: assessable && rows.length ? Math.round((100 * hits) / rows.length) : null,
     };
   });
-  const total = metrics.every((m) => m.count > 0)
+  const total = metrics.every((m) => m.value != null)
     ? Math.round(metrics.reduce((sum, m) => sum + (m.weight * m.hits) / m.count, 0) * 10) / 10
     : null;
   return {
@@ -335,24 +401,28 @@ export type PersonalScore = ReturnType<typeof personalScore>;
 
 export function personalPlan(c: AuditRunConfig, score: PersonalScore): ReportSynthesis {
   const actions = [
-    'Đăng bài hướng dẫn và tham gia diễn đàn chuyên môn tại ' + c.market + '.',
+    'Đăng bài hướng dẫn và tham gia diễn đàn chuyên môn' + (c.market ? ' tại ' + c.market : '') + '.',
     'Đồng bộ tên, chức danh ' +
-      c.person_profile!.role +
+      (c.person_profile!.role || 'nghề nghiệp') +
       ' và tổ chức trên các hồ sơ công khai.' +
       (c.website_url ? ' Kiểm tra Person và sameAs trên website.' : ''),
     'Xuất bản ví dụ thực tế về ' +
       (score.topics
         .filter((t) => !t.count)
         .map((t) => t.name)
-        .join(', ') || c.industry) +
+        .join(', ') ||
+        c.industry ||
+        'chuyên môn của bạn') +
       '.',
     'Công bố dự án, kết quả và cách liên hệ dành cho ' +
       (c.person_profile!.audience || 'khách hàng mục tiêu') +
       '.',
     'Bổ sung liên kết tới bài báo, công trình hoặc chương trình hội thảo có ghi tên đầy đủ.',
   ];
-  const findings = score.metrics.map(
-    (m) => m.label + ' · ' + m.hits + '/' + m.count + ' mẫu khớp, dự kiến ' + m.expected + ' mẫu',
+  const findings = score.metrics.map((m) =>
+    m.value == null
+      ? m.label + ' · Chưa đủ dữ liệu'
+      : m.label + ' · ' + m.hits + '/' + m.count + ' mẫu khớp, dự kiến ' + m.expected + ' mẫu',
   );
   const ordered = score.metrics
     .map((m, i) => ({ ...m, i }))
@@ -364,14 +434,19 @@ export function personalPlan(c: AuditRunConfig, score: PersonalScore): ReportSyn
       (score.total ?? 'chưa đủ dữ liệu') +
       ' · ' +
       score.conflicts +
-      ' phản hồi mâu thuẫn với hồ sơ tự khai. Cần đối chiếu trước khi kết luận.',
+      ' phản hồi mâu thuẫn với hồ sơ. Cần đối chiếu trước khi kết luận.',
     top_findings: findings,
     strengths: findings.filter((_, i) => (score.metrics[i].value ?? 0) >= 75),
-    weaknesses: findings.filter((_, i) => (score.metrics[i].value ?? 0) < 75),
+    weaknesses: findings.filter((_, i) => (score.metrics[i].value ?? 75) < 75),
     action_plan: ordered.map((m, index) => ({
       code: 'PERSON-' + m.i,
       title: m.label,
-      description: m.count ? actions[m.i] : 'Bổ sung câu hỏi và chạy lại nhóm ' + m.label + '.',
+      description:
+        m.value == null && c.person_profile?.missing?.length
+          ? 'Bổ sung thông tin nhận diện và chuyên môn rồi đo lại.'
+          : m.count
+            ? actions[m.i]
+            : 'Bổ sung câu hỏi và chạy lại nhóm ' + m.label + '.',
       category: 'content',
       priority: index < 2 ? 'high' : 'medium',
       effort: 'M',

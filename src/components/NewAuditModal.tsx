@@ -1,3 +1,4 @@
+import {ProfileInputs} from './ProfileFields';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -31,6 +32,7 @@ import type {
 interface NewAuditModalProps {
   open: boolean;
   capabilities: ServerCapabilities;
+  defaultPerson?: boolean;
   defaultWebsiteUrl?: string;
   onClose: () => void;
   onSubmit: (input: NewAuditInput) => Promise<void>;
@@ -39,7 +41,7 @@ interface NewAuditModalProps {
 export function NewAuditModal({
   open,
   capabilities,
-  defaultWebsiteUrl = '',
+  defaultWebsiteUrl = '', defaultPerson=false,
   onClose,
   onSubmit,
 }: NewAuditModalProps) {
@@ -89,14 +91,14 @@ export function NewAuditModal({
 
   useEffect(() => {
     if (!open) return;
-    setPerson(false);
-    setFields({market:'Việt Nam'});
+    setPerson(defaultPerson);
+    setFields({});
     setWebsiteUrl(defaultWebsiteUrl);
     setBrandAliases('');
     setBrandDomains('');
     setOwnedProducts('');
     setError(null);
-  }, [open, defaultWebsiteUrl]);
+  }, [open, defaultWebsiteUrl, defaultPerson]);
 
   useEffect(() => {
     if (!open) return;
@@ -134,7 +136,7 @@ export function NewAuditModal({
     setError(null);
 
     const trimmedUrl = websiteUrl.trim();
-    if (!person && !trimmedUrl) {
+    if (!trimmedUrl) {
       setError('Vui lòng nhập URL website cần đánh giá.');
       return;
     }
@@ -168,8 +170,8 @@ export function NewAuditModal({
         audit_level: auditLevel,
         platforms,
         brand_aliases: splitList(person ? fields.aliases || '' : brandAliases),
-        brand_domains: splitList(brandDomains),
-        owned_products: splitList(ownedProducts),
+        brand_domains: person ? [] : splitList(brandDomains),
+        owned_products: person ? [] : splitList(ownedProducts),
       });
       setWebsiteUrl('');
       setBrandAliases('');
@@ -255,7 +257,7 @@ export function NewAuditModal({
                 Khởi tạo phiên đánh giá GEO
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-slate-ink">
-                {person ? 'Dùng thông tin nghề nghiệp công khai. Hồ sơ tự khai dùng để đối chiếu, chưa được xác minh.' : 'Nhập website để nhận diện thương hiệu, thị trường và đối thủ.'}
+                {person ? 'Chỉ cần URL website cá nhân. Bạn có thể bổ sung hồ sơ để kết quả sát hơn.' : 'Nhập website để nhận diện thương hiệu, thị trường và đối thủ.'}
               </p>
             </div>
             <button type="button" onClick={onClose} className="ui-icon-btn" aria-label="Đóng hộp thoại">
@@ -274,44 +276,40 @@ export function NewAuditModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 rounded-card bg-surface p-1">
-                {['Thương hiệu','Nhân hiệu'].map((label,i)=><button key={label} type="button" aria-pressed={person===!!i}
-                  className={'rounded-card py-3 text-sm font-semibold '+(person===!!i?'bg-brand text-white':'text-slate-ink')}
-                  onClick={()=>{if(person!==!!i){setWebsiteUrl('');setError(null);setPerson(!!i);}}}>{label}</button>)}
+              <div className="flex items-center gap-3 text-sm font-semibold">
+                <span className={person?'text-muted-ink':'text-brand'}>Thương hiệu</span>
+                <button type="button" role="switch" aria-label="Đánh giá nhân hiệu" aria-checked={person}
+                  className="flex h-7 w-12 items-center rounded-full bg-brand p-1 focus-visible:ring-2"
+                  onClick={()=>{setError(null);setPerson(!person)}}>
+                  <span className={'h-5 w-5 rounded-full bg-white transition-transform '+(person?'translate-x-5':'')}/>
+                </button>
+                <span className={person?'text-brand':'text-muted-ink'}>Nhân hiệu</span>
               </div>
-              {person && <div className="grid gap-3 sm:grid-cols-2">
-                {[
-                  ['name','Họ và tên','Nguyễn Văn An'],['role','Chức danh','Founder'],
-                  ['industry','Chuyên môn','AI, chuyển đổi số'],['market','Thị trường','Việt Nam'],
-                  ['aliases','Nghệ danh, tên khác','Alex Nguyen'],['organization','Tổ chức','ABC Technology'],
-                  ['audience','Khách hàng mục tiêu','Doanh nghiệp SME'],['positioning','Định vị mong muốn','Cố vấn AI cho SME'],
-                  ['profiles','URL hồ sơ công khai','https://www.linkedin.com/in/…'],['peers','Chuyên gia cùng ngành','Tên từng người'],
-                ].map(([key,label,hint],i)=><label key={key} className="text-xs font-semibold text-ink">{label}{i<4?' *':''}
-                  <input required={i<4} className="ui-input mt-1 h-10 text-sm font-normal" value={fields[key]||''} placeholder={hint}
-                    onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}
-                <p className="text-xs text-slate-ink sm:col-span-2">Phân cách nhiều mục bằng dấu phẩy. Hệ thống sẽ đọc tối đa 5 hồ sơ công khai. Bộ câu hỏi mặc định dùng tiếng Việt.</p>
-              </div>}
               <div>
                 <label htmlFor="audit-url"  className="mb-2 flex items-center gap-1 text-sm font-semibold text-ink">
-                  {person ? 'Website cá nhân (tùy chọn)' : 'Website URL *'}
+                  {person ? 'Website cá nhân *' : 'Website URL *'}
                 </label>
                 <div className="relative">
                   <Globe2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-ink" />
                   <input
-                    id="audit-url"
+                    id="audit-url" required
                     type="text"
                     value={websiteUrl}
                     onChange={(event) => setWebsiteUrl(event.target.value)}
-                    placeholder="https://company.com"
+                    placeholder={person?'https://example.com':'https://company.com'}
                     autoFocus
                     className="ui-input h-12 pl-10 text-[15px]"
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-muted-ink">
-                  {person ? 'Website dùng để kiểm tra hồ sơ và dữ liệu cấu trúc, không tính vào điểm.' : 'Ví dụ: https://twendeesoft.com — không cần nhập tên thương hiệu.'}
+                  {person ? 'GEOSpot sẽ đọc website để nhận diện bạn và chuẩn bị câu hỏi.' : 'Ví dụ: https://twendeesoft.com — không cần nhập tên thương hiệu.'}
                 </p>
               </div>
 
+              {person && <details className="rounded-card border border-hairline-soft bg-surface px-4 py-3">
+                <summary className="cursor-pointer text-sm font-semibold text-ink">Bổ sung thông tin để đánh giá chính xác hơn <span className="font-normal text-muted-ink">(tùy chọn)</span></summary>
+                <ProfileInputs fields={fields} change={setFields}/>
+              </details>}
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-sm font-semibold text-ink">Mức độ đánh giá</span>
@@ -490,7 +488,7 @@ export function NewAuditModal({
                 </div>
                 <ol className="mt-3 grid grid-cols-1 gap-2 text-[11px] leading-relaxed text-slate-ink sm:grid-cols-2">
                   {[
-                    person ? 'Nhập hồ sơ cá nhân' : 'Nhập URL website',
+                    'Nhập URL website',
                     person ? 'Duyệt bộ câu hỏi nhân hiệu' : 'Đọc website & chấm điểm kỹ thuật',
                     'Hỏi AI & thu thập câu trả lời',
                     'Chấm điểm & phân tích',

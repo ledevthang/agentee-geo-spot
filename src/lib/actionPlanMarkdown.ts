@@ -26,17 +26,19 @@ function quotedText(value: string): string {
 export function buildActionPlanMarkdown(audit: ActionPlanAudit, synthesis: ReportSynthesis): string {
   const { config, scores } = audit;
   const depth = getReportDepthForConfig(config);
-  const items = synthesis.action_plan.slice(0, depth.recommendationLimit);
+  const person=config.entity_type==="person";
+  const items = person?synthesis.action_plan:synthesis.action_plan.slice(0, depth.recommendationLimit);
   const lines = [
-    '# Kế hoạch cải thiện website',
+    person?'# Kế hoạch cải thiện nhân hiệu':'# Kế hoạch cải thiện website',
     '',
     `- **Website** — ${inlineText(config.website_url)}`,
-    `- **Thương hiệu** — ${inlineText(config.brand_name)}`,
+    `- **${person?'Nhân hiệu':'Thương hiệu'}** — ${inlineText(config.brand_name)}`,
     `- **Gói audit** — ${depth.label}${audit.is_sample ? ' (dữ liệu mẫu)' : ''}`,
     `- **Ngày tổng hợp** — ${inlineText(synthesis.generated_at)}`,
   ];
 
-  if (scores) {
+  if(person) lines.push('- **Điểm Nhân hiệu** — '+(scores?.personal?.total??'Chưa đủ dữ liệu'));
+  else if (scores) {
     lines.push(
       `- **Điểm GEO** — ${scores.geo_total}/100`,
       `- **Điểm kỹ thuật** — ${scores.technical_score}/100`,

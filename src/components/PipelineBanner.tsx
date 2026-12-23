@@ -165,6 +165,9 @@ export function PipelineBanner({
         </div>
       </div>
 
+      {audit.status==='awaiting_approval'&&!!audit.config.person_profile?.missing?.length&&<p role="status" className="mt-3 rounded-card bg-yellow-light p-3 text-xs text-[#746019]">
+        Hồ sơ chưa đầy đủ. <button type="button" className="font-semibold underline" onClick={onGoToQuestions}>Xem và bổ sung thông tin</button> hoặc tiếp tục đo AI.
+      </p>}
       {(audit.progress_message || audit.error_message) && (
         <div
           className={`mt-3 flex items-center gap-2 border-t border-hairline-soft pt-3 text-xs ${

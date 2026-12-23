@@ -1,3 +1,5 @@
+import {ProfileInputs} from './ProfileFields';
+import {profileLabels,profileFields,type ProfileFields} from '../lib/person';
 import { categoryFor, groupFor, groupLabels, personScope } from '../lib/person';
 import { useEffect, useState } from 'react';
 import { Languages, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
@@ -14,7 +16,7 @@ import type {
 interface QuestionsTabProps {
   audit: AuditRun;
   onSaveQuestions: (questions: AuditQuestion[]) => Promise<void>;
-  onRegenerate: () => Promise<void>;
+  onRegenerate: (fields?:ProfileFields) => Promise<void>;
   onTranslateQuestions: () => Promise<void>;
   onRunCollection: () => Promise<void>;
   busyAction: string | null;
@@ -39,6 +41,14 @@ export function QuestionsTab({
   const [draft, setDraft] = useState<AuditQuestion[]>(audit.questions);
   const [dirty, setDirty] = useState(false);
   const person = audit.config.entity_type === 'person';
+  const [fields,setFields]=useState<ProfileFields|null>(null);
+  const profile=audit.config.person_profile;
+  const missing=profile?.missing?.map(key=>profileLabels[key as keyof ProfileFields]).filter(Boolean)??[];
+  const editable=person && audit.status==='awaiting_approval'&&!audit.responses.length;
+  const regenerate=(next?:ProfileFields)=>{
+    if((next||dirty||person) && !window.confirm('Tạo lại câu hỏi sẽ thay thế các câu đã chỉnh sửa. Tiếp tục?'))return;
+    void onRegenerate(next);
+  };
   const [catFilter, setCatFilter] = useState<'ALL' | QuestionCategory | keyof typeof groupLabels>('ALL');
   const [newGroup, setNewGroup] = useState<keyof typeof groupLabels>('discovery');
   const filterKey = (q: AuditQuestion) => person ? groupFor(q.category, q.person_group) : q.category;
@@ -49,6 +59,7 @@ export function QuestionsTab({
   const [newMaxLevel, setNewMaxLevel] = useState<VisibilityLevel>('recommended');
 
   useEffect(() => {
+    setFields(null);
     setDraft(audit.questions);
     setDirty(false);
   }, [audit.id, audit.questions]);
@@ -136,6 +147,17 @@ export function QuestionsTab({
 
   return (
     <div className="space-y-5">
+      {editable&&<section className="ui-feature-card space-y-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-display text-lg font-semibold">{profile?.missing?.includes('name')?'Chưa xác định được người cần đánh giá':audit.config.brand_name}</h2>
+        <button type="button" className="ui-btn-secondary" disabled={!!busyAction} onClick={()=>setFields(fields?null:profileFields(audit.config))}>{fields?'Đóng':missing.length?'Bổ sung thông tin':'Xem và sửa hồ sơ'}</button></div>
+        {(!!missing.length||profile?.unreadable)&&<div role="status" className="rounded-card bg-yellow-light p-3 text-sm text-[#746019]">
+        {profile?.unreadable&&<strong>Không đọc được website. </strong>}
+        {!!missing.length&&<p>Nên bổ sung để đánh giá sát hơn: {missing.join(', ')}.</p>}
+        <p>Bạn vẫn có thể chạy AI. Chỉ số thiếu căn cứ đối chiếu sẽ hiển thị “Chưa đủ dữ liệu”.</p></div>}
+        {fields&&<><ProfileInputs fields={fields} change={setFields} sources={profile?.sources}/>
+          <button type="button" disabled={!!busyAction} className="ui-btn-primary" onClick={()=>regenerate(fields)}>Lưu và tạo lại câu hỏi</button></>}
+      </section>}
       <div className="ui-feature-card">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
@@ -144,7 +166,7 @@ export function QuestionsTab({
               Bộ câu hỏi đánh giá
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-ink">
-              Duyệt câu hỏi trước khi gửi AI. Có thể sửa, thêm hoặc sinh lại; câu hỏi gốc giữ ngôn ngữ thị trường, bản dịch tiếng Việt chỉ để đọc.
+              {person?'Rà soát câu hỏi theo hồ sơ đã nhận diện. Bạn có thể sửa hoặc thêm câu trước khi chạy AI.':'Duyệt câu hỏi trước khi gửi AI. Có thể sửa, thêm hoặc sinh lại. Bản dịch tiếng Việt chỉ để đọc.'}
             </p>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <span className="ui-pill bg-teal-light text-slate-ink">{approvedCount}/{draft.length} đã duyệt</span>
@@ -167,9 +189,9 @@ export function QuestionsTab({
               <Languages className="h-3.5 w-3.5" />
               <span>{translateLabel}</span>
             </button>
-            <button type="button" onClick={onRegenerate} disabled={busyAction !== null} className="ui-btn-secondary">
+            <button type="button" onClick={()=>regenerate()} disabled={busyAction !== null} className="ui-btn-secondary">
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Sinh lại bằng AI</span>
+              <span>{person?'Tạo lại câu hỏi':'Sinh lại bằng AI'}</span>
             </button>
             {dirty && (
               <button type="button" onClick={() => onSaveQuestions(draft)} disabled={busyAction !== null} className="ui-btn-secondary">
@@ -337,7 +359,7 @@ export function QuestionsTab({
                   )}
                   {question.validation_flags?.includes('missing_brand') && (
                     <div className="mt-2 rounded-md bg-yellow-light px-2 py-1 text-[10px] font-semibold text-[#6b4e00]">
-                      {person ? 'Câu hỏi đích danh cần họ tên hoặc tên gọi khác.' : 'Câu đã biết thương hiệu nhưng chưa nêu tên thương hiệu. Kiểm tra lại nội dung.'}
+                      {person ? 'Câu hỏi đích danh cần họ tên, tên gọi khác hoặc website khi chưa xác định được người.' : 'Câu đã biết thương hiệu nhưng chưa nêu tên thương hiệu. Kiểm tra lại nội dung.'}
                     </div>
                   )}
                 </div>

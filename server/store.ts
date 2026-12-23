@@ -1,5 +1,5 @@
 import { personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
-import { inspectPersonSite } from './person.ts';
+import { inspectPersonSite, preparePerson, updateFields } from './person.ts';
 import { hasDataForSeoCredentials } from './dataForSeo.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -310,8 +310,11 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
         r.progress_message='Đang đối chiếu hồ sơ công khai và chuẩn bị câu hỏi nhân hiệu…';
         r.error_message=undefined;
       });
-      const sites = await Promise.all(urls.map(url=>inspectPersonSite(run.config,url)));
+      const {config,sites}=copiedQuestions || !run.config.website_url ?
+        {config:run.config, sites:await Promise.all(urls.map(url=>inspectPersonSite(run.config,url)))} :
+        await preparePerson(run.config);
       auditStore.update(auditId,r=>{
+        r.config=config;
         r.person_sites=sites;
         r.questions=copiedQuestions ?? personQuestions(r.config);
         r.status='awaiting_approval';
@@ -643,10 +646,26 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
   return updated;
 }
 
-export async function executeRegenerateQuestions(auditId: string): Promise<AuditQuestion[]> {
+export async function executeRegenerateQuestions(auditId: string, fields?:unknown): Promise<AuditQuestion[]> {
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
+  if(fields!==undefined){
+    const editable=(r:AuditRun)=>r.config.entity_type==='person'&&r.status==='awaiting_approval'&&!r.responses.length;
+    if(!editable(run))throw new Error('Chỉ chỉnh hồ sơ trước khi đo AI.');
+    const config=await updateFields(run.config,fields);
+    const urls=new Set([config.website_url,...(config.person_profile?.profiles??[])].filter(Boolean));
+    const sites=await Promise.all([...urls].map(url=>inspectPersonSite(config,url)));
+    config.person_profile!.unreadable=sites.some(s=>s.url===config.website_url&&!s.readable);
+    const questions=personQuestions(config);
+    auditStore.update(auditId,r=>{
+      if(!editable(r))throw new Error('Phiên đã bắt đầu đo.');
+      r.config=config;
+      r.person_sites=sites;
+      r.questions=questions;
+    });
+    return questions;
+  }
   // Explicit user intent for fresh questions: never serve the 7-day cache here.
   const questions = run.config.entity_type === "person" ? personQuestions(run.config) : await generateQuestionsWithLLM(
     {

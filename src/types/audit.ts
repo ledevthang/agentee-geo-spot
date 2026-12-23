@@ -162,7 +162,10 @@ export interface PersonProfile {
   audience?: string;
   positioning?: string;
   profiles?: string[];
-  provenance?: 'self_reported';
+  provenance?: 'self_reported' | 'website' | 'mixed';
+  sources?: Record<string, 'website' | 'self_reported'>;
+  missing?: string[];
+  unreadable?: boolean;
   verified?: false;
 }
 

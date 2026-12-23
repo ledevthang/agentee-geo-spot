@@ -7,8 +7,14 @@ import {
   buildCollectionQueryPrompt,
   buildDeterministicFallbackAnalysis,
 } from '../../server/aiHelpers.ts';
-import { inspectPersonHtml, parseProfile } from '../../server/person.ts';
-import { groupAuditsByBrand, type AuditListItem } from './brands.ts';
+import {
+  enrichPerson,
+  pageProfile,
+  updateFields,
+  inspectPersonHtml,
+  parseProfile,
+} from '../../server/person.ts';
+import { brandProgressHistory, groupAuditsByBrand, type AuditListItem } from './brands.ts';
 
 const c: AuditRunConfig = {
   entity_type: 'person',
@@ -54,7 +60,7 @@ function response(
 test('Person profile does not require a domain and cannot self-verify', async () => {
   const profile = await parseProfile({ ...c, person_profile: { role: 'CEO' } });
   assert.equal(profile.verified, false);
-  await assert.rejects(parseProfile({ ...c, market: '' }));
+  assert.equal((await parseProfile({ website_url: 'https://example.org' })).role, '');
   await assert.rejects(
     parseProfile({ ...c, person_profile: { role: 'CEO', profiles: ['http://127.0.0.1/'] } }),
   );
@@ -181,4 +187,119 @@ test('Domainless people stay separate and only equivalent samples compare', () =
   const groups = groupAuditsByBrand(items);
   assert.equal(groups.length, 2);
   assert.equal(groups[0].delta, 2);
+  assert.deepEqual(
+    brandProgressHistory(groups[0]).map((a) => a.id),
+    ['audit-2', 'audit-0'],
+  );
+});
+
+const blank: AuditRunConfig = {
+  ...c,
+  website_url: 'https://example.org',
+  brand_name: 'example.org',
+  person_profile: { role: '', missing: ['name'] },
+  industry: '',
+  market: '',
+  brand_aliases: [],
+  competitors: [],
+};
+test('URL alone is runnable without fabricating a name or a zero score', async () => {
+  const empty = await enrichPerson(blank, []);
+  assert.ok(empty.person_profile?.missing?.includes('name'));
+  for (const question_count of [10, 25, 50]) {
+    const qs = personQuestions({ ...empty, question_count });
+    assert.equal(qs.length, question_count);
+    assert.ok(qs.every((q) => q.approved && q.text.includes(empty.website_url) && q.has_brand_name));
+    const rows = qs.map((q) => response(q));
+    const score = personalScore(empty, qs, rows);
+    assert.equal(score.total, null);
+    assert.ok(score.metrics.every((m) => m.value === null));
+    assert.equal(personAnalysis(empty, rows[0], rows[0].analysis!).person?.identity, 'uncertain');
+  }
+});
+test('Website extraction respects a manual role, limits about links, and tolerates unavailable AI', async () => {
+  for (const [name, domain] of [
+    ['Fiona Lê Diệu Hiền', 'www.fionaledieuhien.com'],
+    ['Khả Vân', 'khavan.vn'],
+    ['Lưu Long', 'luulong.vn'],
+  ]) {
+    const url = 'https://' + domain;
+    const page = pageProfile(
+      '<a href="/ve-toi/">Giới thiệu</a><a href="/about">About</a><a href="https://elsewhere.org/about">About</a><a href="/bio">Bio</a><script type="application/ld+json">' +
+        JSON.stringify({
+          '@graph': [
+            {
+              '@type': 'Person',
+              name,
+              jobTitle: 'Tác giả',
+              knowsAbout: ['Giáo dục'],
+              worksFor: { name: 'ABC' },
+            },
+          ],
+        }) +
+        '</script>',
+      url,
+    );
+    assert.deepEqual(page.links, [url + '/ve-toi/', url + '/about']);
+    const r = await enrichPerson(
+      { ...blank, website_url: url, person_profile: { role: 'Cố vấn', missing: ['name'] } },
+      [page],
+      async () => {
+        throw new Error('offline');
+      },
+    );
+    assert.equal(r.brand_name, name);
+    assert.equal(r.person_profile?.role, 'Cố vấn');
+    assert.equal(r.person_profile?.sources?.role, 'self_reported');
+    assert.equal(r.person_profile?.sources?.industry, 'website');
+    assert.equal(r.person_profile?.organization, 'ABC');
+    assert.ok(
+      !personQuestions(r).some((q) => q.text.includes('Auto-detect') || q.text.includes(' tại ?')),
+    );
+    const updated = await updateFields(r, { market: 'Việt Nam' });
+    assert.equal(updated.market, 'Việt Nam');
+    assert.equal(updated.person_profile?.sources?.name, 'website');
+    assert.ok(!updated.person_profile?.missing?.includes('market'));
+    await assert.rejects(updateFields(updated, { profiles: 'http://127.0.0.1/' }));
+  }
+});
+test('Ambiguous schema stays unresolved and inferred data fills only missing fields', async () => {
+  const page = pageProfile(
+    '<script type="application/ld+json">[{"@type":"Person","name":"An"},{"@type":"Person","name":"Bình"}]</script><p>An, Bình</p>',
+    blank.website_url,
+  );
+  const result = await enrichPerson(blank, [page], async () => ({ name: 'An' }));
+  assert.ok(result.person_profile?.missing?.includes('name'));
+  const page2 = pageProfile('<h1>An</h1><p>Giáo dục tại Việt Nam</p>', blank.website_url);
+  const inferred = await enrichPerson(blank, [page2], async () => ({
+    name: 'An',
+    industry: 'Giáo dục',
+    market: 'Việt Nam',
+  }));
+  assert.equal(inferred.brand_name, 'An');
+  assert.equal(inferred.market, 'Việt Nam');
+  assert.equal(inferred.person_profile?.provenance, 'website');
+});
+
+test('Reject CMS administrator names and taglines, require corroboration for title names', async () => {
+  const html =
+    '<title>TRANG CHỦ - Lưu Long</title><meta property="og:site_name" content="Lưu Long"><script type="application/ld+json">[{"@type":"Person","name":"luulongadmin"},{"@type":"Person","name":"Dẫn dắt thiên binh vạn mã không bằng dẫn dắt chính mình"}]</script>';
+  const page = pageProfile(html, 'https://luulong.vn');
+  assert.equal(page.people.length, 0);
+  assert.equal(pageProfile(html, 'https://example.org').titleName, undefined);
+  const resolved = await enrichPerson(blank, [page], async () => ({}));
+  assert.equal(resolved.brand_name, 'Lưu Long');
+  assert.equal(resolved.person_profile?.sources?.name, 'website');
+});
+
+test('Adjacent headings and paragraphs preserve name and topic boundaries', () => {
+  const html = '<h1>Mai An</h1><p>Giáo dục tại Việt Nam</p>';
+  assert.ok(pageProfile(html, blank.website_url).context.includes('Mai An Giáo dục tại Việt Nam'));
+  assert.ok(
+    inspectPersonHtml(
+      { ...blank, brand_name: 'Mai An', person_profile: { role: '' } },
+      blank.website_url,
+      html,
+    ).name,
+  );
 });

@@ -11,6 +11,7 @@ import type { ActionPlanItem, AuditRun } from '../types/audit';
 
 interface ActionPlanTabProps {
   audit: AuditRun;
+  toggle?:(code:string,done:boolean)=>void;
   onResynthesize: () => Promise<void>;
   busyAction: string | null;
 }
@@ -29,6 +30,7 @@ const CATEGORY_TONE: Record<ActionPlanItem['category'], string> = {
 
 export function ActionPlanTab({
   audit,
+  toggle,
   onResynthesize,
   busyAction,
 }: ActionPlanTabProps) {
@@ -56,7 +58,7 @@ export function ActionPlanTab({
     );
   }
 
-  const visiblePlan = synthesis.action_plan.slice(0, depth.recommendationLimit);
+  const visiblePlan = toggle?synthesis.action_plan:synthesis.action_plan.slice(0, depth.recommendationLimit);
   const items = visiblePlan.filter((item) =>
     catFilter === 'ALL' ? true : item.category === catFilter
   );
@@ -89,13 +91,13 @@ export function ActionPlanTab({
               Kế hoạch hành động
             </h2>
             <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-ink">
-              Mỗi việc làm đều gắn với số liệu và vấn đề kỹ thuật đã phát hiện.
+              {toggle?'Kế hoạch 30 / 60 / 90 ngày · '+(audit.completed_actions?.length??0)+'/'+visiblePlan.length+' việc đã hoàn thành':<>Mỗi việc làm đều gắn với số liệu và vấn đề kỹ thuật đã phát hiện.
               {' '}
               <span className="font-semibold text-ink">{depth.label}</span> hiển thị tối đa{' '}
               {depth.recommendationLimit === Number.MAX_SAFE_INTEGER
                 ? 'toàn bộ'
                 : `${depth.recommendationLimit} đầu việc`}
-              .
+              .</>}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -103,10 +105,10 @@ export function ActionPlanTab({
               <Download className="h-3.5 w-3.5" />
               <span>Tải Markdown cho AI</span>
             </button>
-            <button type="button" onClick={onResynthesize} disabled={busyAction !== null} className="ui-btn-secondary">
+            {!toggle&&<button type="button" onClick={onResynthesize} disabled={busyAction !== null} className="ui-btn-secondary">
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Tổng hợp lại</span>
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -117,6 +119,7 @@ export function ActionPlanTab({
               Điểm mạnh cần duy trì
             </div>
             <ul className="mt-3 space-y-2 text-[13px] leading-relaxed text-ink">
+              {toggle&&!synthesis.strengths.length&&<li>Chưa ghi nhận chỉ số đạt ngưỡng 75 điểm.</li>}
               {synthesis.strengths.map((strength, index) => (
                 <li key={index} className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-success" />
@@ -132,6 +135,7 @@ export function ActionPlanTab({
               Điểm yếu trọng tâm
             </div>
             <ul className="mt-3 space-y-2 text-[13px] leading-relaxed text-[#3d0000]">
+              {toggle&&!synthesis.weaknesses.length&&<li>Chưa ghi nhận chỉ số dưới ngưỡng 75 điểm.</li>}
               {synthesis.weaknesses.map((weakness, index) => (
                 <li key={index} className="flex gap-2">
                   <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#c71515]" />
@@ -145,7 +149,7 @@ export function ActionPlanTab({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex w-fit items-center gap-1 rounded-pill border border-hairline bg-canvas p-1">
-          {(['ALL', 'technical', 'content', 'brand'] as const).map((category) => (
+          {(['ALL', 'technical', 'content', 'brand'] as const).filter(category=>!toggle||category==='ALL'||visiblePlan.some(item=>item.category===category)).map((category) => (
             <button
               key={category}
               type="button"
@@ -173,7 +177,8 @@ export function ActionPlanTab({
                   <p className="mt-1 break-words text-[13px] leading-relaxed text-slate-ink">{friendlyCopy(item.description)}</p>
                 </div>
               </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+                {toggle&&<label className="ui-pill bg-teal-light"><input type="checkbox" disabled={!!busyAction} checked={!!audit.completed_actions?.includes(item.code)} onChange={e=>toggle(item.code,e.target.checked)}/> Hoàn thành · Ngày {30*(1+Math.floor(visiblePlan.indexOf(item)/2))}</label>}
                 <span className={`ui-pill ${CATEGORY_TONE[item.category]}`}>{ACTION_CATEGORY_LABEL[item.category]}</span>
                 <span className={`ui-pill ${PRIORITY_TONE[item.priority]}`}>{ACTION_PRIORITY_LABEL[item.priority]}</span>
                 <span className="ui-pill bg-surface text-slate-ink">Effort {item.effort}</span>

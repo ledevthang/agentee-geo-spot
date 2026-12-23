@@ -1,3 +1,4 @@
+import {dimensions} from '../lib/person';
 import { ArrowRight, ArrowUpRight, Link2, Minus, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { auditLevelLabel, brandProgressHistory, type AuditListItem, type BrandGroup } from '../lib/brands';
 import { PLATFORM_LABELS } from '../lib/scoring';
@@ -7,6 +8,8 @@ import type { AIPlatform, AuditStatus } from '../types/audit';
 
 interface ProgressTabProps {
   brand: BrandGroup;
+  busy?:boolean;
+  repeat?:(id:string)=>void;
   selectedId: string | null;
   onSelectAudit: (id: string) => void;
   onCreateAudit: (websiteUrl: string) => void;
@@ -196,7 +199,9 @@ function ScoreChart({ brand }: { brand: BrandGroup }) {
   );
 }
 
-export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }: ProgressTabProps) {
+export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit,busy,repeat }: ProgressTabProps) {
+  const person=!!brand.latest.person_key;
+  const selected=brand.audits.find(a=>a.id===selectedId)??brand.latest;
   const { showToast } = useToast();
   const latest = brand.latestCompleted ?? brand.latest;
   const latestIndex = brand.audits.findIndex((audit) => audit.id === latest.id);
@@ -204,7 +209,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
   const configSignatures = new Set(
     brand.audits.map(
       (audit) =>
-        `${(audit.config.platforms ?? []).join(',')}|${audit.config.question_count ?? ''}|${audit.config.repeat_count ?? ''}`
+        person ? audit.comparison_key : `${(audit.config.platforms ?? []).join(',')}|${audit.config.question_count ?? ''}|${audit.config.repeat_count ?? ''}`
     )
   );
   const hasMixedConfig = configSignatures.size > 1;
@@ -239,6 +244,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {person&&selected.personal&&repeat&&<button className="ui-btn-secondary" disabled={busy} onClick={()=>repeat(selected.id)}>Đo lại cùng bộ câu hỏi</button>}
             <button type="button" onClick={() => onCreateAudit(brand.websiteUrl)} className="ui-btn-primary">
               <Plus className="h-4 w-4" />
               Tạo lần đánh giá mới
@@ -269,7 +275,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
             </div>
             <p className="mt-3 text-sm leading-relaxed text-white/80">
               {brand.delta === null
-                ? 'Đây là mốc đầu tiên. Chạy thêm một lần đánh giá sau khi triển khai kế hoạch hành động để đo tiến bộ.'
+                ? person?'Chưa có hai lần đo đủ dữ liệu và cùng cấu hình để so sánh.':'Đây là mốc đầu tiên. Chạy thêm một lần đánh giá sau khi triển khai kế hoạch hành động để đo tiến bộ.'
                 : brand.delta > 0
                 ? `Tăng ${brand.delta.toFixed(1)} điểm so với lần đánh giá trước.`
                 : brand.delta < 0
@@ -283,6 +289,10 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">
+            {person?dimensions.map(([label],i)=>{
+              const value=latest.personal?.metrics[i]?.value??null;
+              return <MetricCard key={label} label={label} value={value} delta={deltaOf(value,brand.previousCompleted?.personal?.metrics[i]?.value)}/>;
+            }):<>
             <MetricCard
               label="Điểm kỹ thuật AI"
               value={brand.latestCompleted?.technical_score ?? null}
@@ -302,7 +312,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
               label="Người dùng chưa biết đến thương hiệu"
               value={brand.latestCompleted?.unbranded_score ?? null}
               delta={deltaOf(brand.latestCompleted?.unbranded_score, brand.previousCompleted?.unbranded_score)}
-            />
+            /></>}
           </div>
         </div>
       </section>
@@ -310,7 +320,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
       {hasMixedConfig && (
         <div className="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] leading-relaxed text-amber-900">
           <strong>Lưu ý so sánh:</strong> các lần đánh giá dùng nền tảng hoặc cấu hình câu hỏi khác nhau.
-          Delta và biểu đồ chỉ mang tính tham khảo; IAB gợi ý so sánh trên cùng bộ câu hỏi và cùng nền tảng.
+          {person?'Biểu đồ và mức thay đổi chỉ dùng những phiên có cùng điều kiện đo.':'Nên so sánh trên cùng bộ câu hỏi và nền tảng.'}
         </div>
       )}
 
@@ -323,7 +333,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
                 Điểm GEO qua các lần đánh giá
               </h2>
             </div>
-            <span className="ui-pill bg-surface text-slate-ink">{brand.completedCount} mốc</span>
+            <span className="ui-pill bg-surface text-slate-ink">{brandProgressHistory(brand).length} mốc</span>
           </div>
           <div className="mt-3">
             <ScoreChart brand={brand} />
@@ -337,7 +347,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
           </h2>
           <div className="mt-4 divide-y divide-hairline-soft">
             {brand.audits.map((audit, index) => {
-              const older = brand.audits[index + 1];
+              const older = person?brand.audits.slice(index+1).find(a=>a.geo_total!=null&&a.comparison_key===audit.comparison_key):brand.audits[index + 1];
               const delta = deltaOf(audit.geo_total, older?.geo_total);
               const selected = audit.id === selectedId;
               return (
@@ -373,7 +383,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit }:
             })}
           </div>
 
-          {brand.completedCount < 2 && (
+          {brandProgressHistory(brand).length < 2 && (
             <p className="mt-4 rounded-card bg-yellow-light/45 p-3 text-[11px] leading-relaxed text-slate-ink">
               Cần ít nhất 2 lần đánh giá có điểm để so sánh tiến trình. Chạy lại sau khi triển khai kế hoạch hành động.
             </p>

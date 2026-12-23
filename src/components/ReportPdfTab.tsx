@@ -43,6 +43,7 @@ function cleanShortQuote(text: string | undefined, maxLen = 110): string {
   return `${compact.slice(0, maxLen - 1).trim()}…`;
 }
 
+import { PersonDetails } from './PersonReport';
 export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   const { showToast } = useToast();
   const [includeAppendix, setIncludeAppendix] = useState(true);
@@ -52,6 +53,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   const [exportError, setExportError] = useState<string | null>(null);
   const reportRef = useRef<HTMLElement>(null);
   const { config, technical, scores, synthesis } = audit;
+  const person=config.entity_type==='person';
   const appendixEnabled = depth.appendix !== 'none';
   const showAppendix = includeAppendix && appendixEnabled;
   const hasTechnicalSection = Boolean(technical) && depth.showTechnicalSection;
@@ -395,7 +397,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                   <span className="text-xs font-normal text-white/50"> / 100</span>
                 </div>
                 <div className="mt-0.5 text-[9px] font-medium text-white/60">
-                  Khám phá {discoveryText} · Phòng thủ {brandDefenseScore?.toFixed(1) ?? '—'}
+                  {person?'Nhân hiệu · 5 nhóm chỉ số':<>Khám phá {discoveryText} · Phòng thủ {brandDefenseScore?.toFixed(1) ?? '—'}</>}
                 </div>
                 {scores && (
                   <div
@@ -405,7 +407,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                         : 'bg-[#f04438] text-white'
                     }`}
                   >
-                    {health?.label}
+                    {health?.label ?? 'Chưa đủ dữ liệu'}
                   </div>
                 )}
               </div>
@@ -437,6 +439,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
           )}
         </header>
 
+        {person?<PersonDetails audit={audit} report/>:<>
         {/* One-page executive summary */}
         <section className="rounded-card border border-slate-200 bg-slate-50/70 p-4" data-pdf-keep>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
@@ -1179,6 +1182,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
         </section>
         )}
 
+        </>}
         {/* Condensed Executive Appendix */}
         {showAppendix && groupedAppendix.length > 0 && (
           <section className="space-y-3 border-t border-slate-200 pt-5">

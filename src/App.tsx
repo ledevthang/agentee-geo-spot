@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileText, Loader2, LogOut, Menu, Plus, Settings, Shield, Wallet } from 'lucide-react';
-import { PersonReport,PersonProgress } from './components/PersonReport';
+import type {ProfileFields} from './lib/person';
 import { ActionPlanTab } from './components/ActionPlanTab';
 import { AdminModal } from './components/AdminModal';
 import { CostsPage } from './components/CostsPage';
@@ -83,6 +83,7 @@ export default function App() {
   });
   const [loadingList, setLoadingList] = useState(true);
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [newPerson,setNewPerson]=useState(false);
   const [newAuditPrefillUrl, setNewAuditPrefillUrl] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -349,7 +350,8 @@ export default function App() {
     }
   };
 
-  const openNewAudit = (websiteUrl = '') => {
+  const openNewAudit = (websiteUrl = '',isPerson=false) => {
+    setNewPerson(isPerson);
     setNewAuditPrefillUrl(websiteUrl);
     setNewModalOpen(true);
   };
@@ -405,17 +407,18 @@ export default function App() {
     }
   };
 
-  const handleRegenerateQuestions = async () => {
+  const handleRegenerateQuestions = async (fields?:ProfileFields) => {
     if (!activeAudit) return;
     setBusyAction('regen-questions');
     setBannerError(null);
     try {
       const res = await fetch(apiUrl(`/api/audits/${activeAudit.id}/questions/generate`), {
-        method: 'POST',
+        method: 'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify({person_fields:fields}),
       });
       const data = await parseApiJson<{ audit?: AuditRun; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Không sinh lại được câu hỏi.');
       if (data.audit) applyAudit(data.audit);
+      if(fields) await fetchListAndHealth();
       showToast('Đã sinh lại bộ câu hỏi.');
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Lỗi sinh câu hỏi.');
@@ -817,13 +820,12 @@ export default function App() {
                   busyAction={busyAction}
                 />
               )}
-              {activeBrand.latest.person_key ? <PersonProgress brand={activeBrand} selectedId={selectedId} select={handleSelectAudit}
-                busy={!!busyAction} repeat={id=>personUpdate(id,'person-repeat')}/> : <ProgressTab
+              <ProgressTab busy={!!busyAction} repeat={id=>personUpdate(id,'person-repeat')}
                 brand={activeBrand}
                 selectedId={selectedId}
                 onSelectAudit={handleSelectAudit}
-                onCreateAudit={openNewAudit}
-              />}
+                onCreateAudit={url=>openNewAudit(url,!!activeBrand.latest.person_key)}
+              />
             </div>
           ) : !activeBrand && !activeAudit ? (
             <div className="ui-feature-card py-14 text-center">
@@ -859,7 +861,7 @@ export default function App() {
             <>
               <div className="no-print mb-4 flex flex-wrap items-center gap-2">
                 <span className="ui-pill border border-hairline bg-canvas text-slate-ink">
-                  {person ? 'Nhân hiệu' : activeAudit.config.website_url.replace(/^https?:\/\//, '')}
+                  {person ? 'Nhân hiệu · '+(activeAudit.config.website_url || activeAudit.config.brand_name) : activeAudit.config.website_url.replace(/^https?:\/\//, '')}
                 </span>
                 <span className="ui-pill border border-hairline bg-canvas text-slate-ink">
                   {marketLabel(activeAudit.config.market)}
@@ -889,10 +891,7 @@ export default function App() {
               />
 
               <div id="workspace-panel" role="tabpanel" aria-label="Nội dung tab đang chọn">
-              {person && (activeTab==='overview'||activeTab==='action-plan'||activeTab==='report') &&
-                <PersonReport key={activeAudit.id} audit={activeAudit} mode={activeTab} busy={!!busyAction}
-                  toggle={(code,completed)=>personUpdate(activeAudit.id,'person-actions',{code,completed})} />}
-              {!person && activeTab === 'overview' && (
+              {activeTab === 'overview' && (
                 <OverviewTab
                   audit={activeAudit}
                   brand={auditBrandMetric}
@@ -930,15 +929,15 @@ export default function App() {
                 />
               )}
 
-              {!person && activeTab === 'action-plan' && (
-                <ActionPlanTab
+              {activeTab === 'action-plan' && (
+                <ActionPlanTab toggle={person?(code,completed)=>personUpdate(activeAudit.id,'person-actions',{code,completed}):undefined}
                   audit={activeAudit}
                   onResynthesize={handleResynthesize}
                   busyAction={busyAction}
                 />
               )}
 
-              {!person && activeTab === 'report' && <ReportPdfTab audit={activeAudit} brand={auditBrandMetric} />}
+              {activeTab === 'report' && <ReportPdfTab audit={activeAudit} brand={auditBrandMetric} />}
               </div>
             </>
           )}
@@ -948,7 +947,7 @@ export default function App() {
       <NewAuditModal
         open={newModalOpen}
         capabilities={capabilities}
-        defaultWebsiteUrl={newAuditPrefillUrl}
+        defaultWebsiteUrl={newAuditPrefillUrl} defaultPerson={newPerson}
         onClose={() => setNewModalOpen(false)}
         onSubmit={handleCreateAudit}
       />

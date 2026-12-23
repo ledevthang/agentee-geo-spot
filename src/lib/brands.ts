@@ -138,7 +138,7 @@ export function groupAuditsByBrand(audits: AuditListItem[]): BrandGroup[] {
 
 export function brandProgressHistory(brand: BrandGroup): AuditListItem[] {
   return brand.audits
-    .filter((audit) => audit.geo_total !== null)
+    .filter((audit) => audit.geo_total !== null && (!brand.latest.person_key || audit.comparison_key===brand.latestCompleted?.comparison_key))
     .sort((a, b) => timeValue(a.created_at) - timeValue(b.created_at));
 }
 

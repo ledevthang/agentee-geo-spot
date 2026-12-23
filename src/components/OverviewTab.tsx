@@ -1,3 +1,5 @@
+import {PersonDetails} from './PersonReport';
+import {dimensions} from '../lib/person';
 import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useState } from 'react';
 import {
@@ -173,7 +175,8 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
   const { technical, scores, synthesis, blueprint, config } = audit;
   const depth = getReportDepthForConfig(config);
 
-  if (!technical && !scores) {
+  const person=config.entity_type==='person';
+  if (!technical && !scores && !person) {
     return (
       <div className="space-y-6">
         <div className="ui-feature-card">
@@ -279,7 +282,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
                 Điểm GEO tổng
               </span>
               <span className={`rounded-pill px-3 py-1 text-[11px] font-bold ${healthTone}`}>
-                {health?.label ?? 'Chưa có điểm'}
+                {health?.label ?? 'Chưa đủ dữ liệu'}
               </span>
             </div>
             <div className="mt-7 flex items-end gap-2">
@@ -292,7 +295,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               {scores ? `${scores.valid_responses_count} lượt trả lời hợp lệ` : 'Chờ kết quả đánh giá'}
             </div>
             <p className="mt-3 max-w-sm text-[13px] font-medium leading-relaxed text-white/85">
-              {verdict}
+              {person&&!scores?'Duyệt bộ câu hỏi để bắt đầu đo mức độ hiện diện của bạn trên AI.':verdict}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px] text-white/50">
               <Clock3 className="h-3 w-3" />
@@ -307,6 +310,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               )}
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-2">
+              {person&&!scores?<button className="ui-btn-secondary" onClick={()=>onNavigateTab('questions')}>Xem bộ câu hỏi</button>:<>
               <button type="button" onClick={() => onNavigateTab('action-plan')} className="inline-flex items-center gap-1.5 rounded-pill bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-white/90">
                 Xem kế hoạch hành động <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -325,15 +329,21 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'run' ? 'animate-spin' : ''}`} />
                 Đo lại AI
-              </button>
+              </button></>}
             </div>
             <div className="mt-6 border-t border-white/10 pt-4 font-mono text-[11px] text-white/45">
-              {geoFormula}
+              {person?'Điểm Nhân hiệu tính theo trọng số của 5 nhóm chỉ số.':geoFormula}
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+          {person ? dimensions.map(([label,weight,detail],i)=>{
+            const metric=scores?.personal?.metrics[i];
+            return <KpiTile key={label} label={label} value={metric?.value?.toFixed(1)??'—'}
+              suffix="/100" note={(metric?.value==null?'Chưa đủ dữ liệu':metric.hits+'/'+metric.count+' mẫu khớp')+' · '+weight+'% · '+detail}
+              tone={(['teal','yellow','rose','coral','teal'] as const)[i]} icon={<Gauge className="h-4 w-4"/>}/>
+          }):<>
           <KpiTile
             label="Điểm kỹ thuật AI"
             value={technical ? technical.total_score.toFixed(1) : '—'}
@@ -375,10 +385,11 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
             note={scores ? `${scores.valid_responses_count} lượt hợp lệ · ${scores.missing_responses_count} lượt bị loại` : 'Chờ chạy thu thập AI'}
             tone="coral"
             icon={<TrendingUp className="h-4 w-4" />}
-          />
+          /></>}
         </div>
       </section>
 
+      {person?<PersonDetails audit={audit}/>:<>
       <UnbrandedDiagnosis audit={audit} />
       <LocalBusinessCard profile={technical?.local_business} />
 
@@ -720,6 +731,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
           </div>
         </section>
       )}
+      </>}
     </div>
   );
 }

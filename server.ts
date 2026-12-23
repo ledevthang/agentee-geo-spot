@@ -137,10 +137,9 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
   const rawUrl = String(body.website_url ?? '').trim();
 
   const person = body.entity_type === 'person' && attribution?.source !== 'sitemate';
+  if (!rawUrl) throw new Error('Vui lòng nhập URL website cần audit.');
+  const validatedUrl = await validatePublicUrl(rawUrl);
   const profile = person ? await parseProfile(body) : undefined;
-  if (!rawUrl && !person) throw new Error('Vui lòng nhập URL website cần audit.');
-
-  const validatedUrl = rawUrl ? await validatePublicUrl(rawUrl) : undefined;
   if (attribution?.source === 'sitemate') {
     if (!validatedUrl || siteMatePreview(validatedUrl.href)?.root !== validatedUrl.href) {
       throw new Error('URL bản xem thử SiteMate không hợp lệ.');
@@ -149,8 +148,8 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
     if (existing) return existing;
   }
   const brandName =
-    String(body.brand_name ?? '').trim() || deriveBrandFromUrl(validatedUrl!.toString());
-  const market = String(body.market ?? '').trim() || 'Auto-detect';
+    String(body.brand_name ?? '').trim() || (person ? validatedUrl.hostname : deriveBrandFromUrl(validatedUrl.toString()));
+  const market = String(body.market ?? '').trim() || (person ? '' : 'Auto-detect');
   const auditLevel = normalizeAuditLevel(body.audit_level);
   const levelConfig = getAuditLevelConfig(auditLevel);
 
@@ -176,7 +175,7 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
   const config: AuditRunConfig = {
     entity_type: person ? 'person' : 'business',
     person_profile: profile,
-    website_url: validatedUrl ? validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname) : '',
+    website_url: validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname) + (person ? validatedUrl.search : ''),
     brand_name: brandName,
     brand_aliases: Array.isArray(body.brand_aliases)
       ? body.brand_aliases.map((s) => String(s).trim()).filter(Boolean)
@@ -204,6 +203,7 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
     retry_runs: levelConfig.retry_runs,
   };
 
+  if(person && !String(body.brand_name??'').trim()) config.person_profile!.missing=['name'];
   const autoBlueprint = person ? undefined :
     body.blueprint ??
     buildDeterministicFallbackBlueprint({
@@ -735,7 +735,7 @@ async function startServer() {
         r.config.brand_name,r.config.person_profile?.organization,r.config.market,r.config.person_profile?.profiles?.[0] || r.config.website_url || r.config.person_profile?.role
       ]).toLowerCase()).digest('hex').slice(0,24) : undefined,
       comparison_key: r.config.entity_type==='person' ? createHash('sha256').update(JSON.stringify([
-        r.config.industry,r.config.person_profile?.role,r.config.brand_aliases,[...r.config.platforms].sort(),
+        r.config.repeat_count,r.config.industry,r.config.person_profile?.role,r.config.brand_aliases,[...r.config.platforms].sort(),
         r.questions.filter(q=>q.approved && !q.validation_flags?.length).map(q=>[q.text,q.person_group]),
       ])).digest('hex') : undefined,
       visibility_score: r.scores?.visibility_score ?? null,
@@ -854,7 +854,7 @@ async function startServer() {
     const run = requireAudit(req, res);
     if (!run) return;
     try {
-      const questions = await executeRegenerateQuestions(run.id);
+      const questions = await executeRegenerateQuestions(run.id, req.body?.person_fields);
       res.json({ questions, audit: auditStore.get(run.id) });
     } catch (err) {
       res.status(400).json({
