@@ -151,3 +151,23 @@ export function normalizePlatformsForLevel(
   const remainder = selected.filter((platform) => !preferred.includes(platform));
   return [...preferred, ...remainder].slice(0, config.max_platforms);
 }
+
+export function toggleAuditPlatform(
+  platforms: AIPlatform[],
+  clicked: AIPlatform,
+  limit: number,
+  pending: AIPlatform | null
+): { platforms: AIPlatform[]; pending: AIPlatform | null } {
+  if (platforms.includes(clicked)) {
+    return {
+      platforms: pending
+        ? platforms.map(id => id === clicked ? pending : id)
+        : platforms.filter(id => id !== clicked),
+      pending: null,
+    };
+  }
+  if (platforms.length >= limit) {
+    return { platforms, pending: clicked === pending ? null : clicked };
+  }
+  return { platforms: [...platforms, clicked], pending: null };
+}

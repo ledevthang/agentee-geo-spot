@@ -10,6 +10,7 @@ import {
   normalizeAuditLevel,
   normalizePlatformsForLevel,
   preferredPlatformsForLevel,
+  toggleAuditPlatform,
 } from './auditLevels';
 import type { ServerCapabilities } from '../types/audit';
 
@@ -134,4 +135,16 @@ test('Google AI Mode stays opt-in and is distinct from Gemini', () => {
   const limited = { ...caps, claude: false, deepseek: false, gemini: false };
   assert.deepEqual(normalizePlatformsForLevel([], 'high', limited), ['chatgpt']);
   assert.deepEqual(normalizePlatformsForLevel(['google_ai_mode'], 'high', limited), ['google_ai_mode']);
+});
+
+test('Google AI Mode can replace a chosen platform at the limit or be added directly', () => {
+  const full = toggleAuditPlatform(['chatgpt', 'claude'], 'google_ai_mode', 2, null);
+  assert.deepEqual(full, { platforms: ['chatgpt', 'claude'], pending: 'google_ai_mode' });
+  assert.deepEqual(toggleAuditPlatform(full.platforms, 'google_ai_mode', 2, full.pending),
+    { platforms: full.platforms, pending: null });
+  const swapped = toggleAuditPlatform(full.platforms, 'claude', 2, full.pending);
+  assert.deepEqual(swapped, { platforms: ['chatgpt', 'google_ai_mode'], pending: null });
+  assert.deepEqual(toggleAuditPlatform(['chatgpt'], 'google_ai_mode', 2, null), swapped);
+  assert.deepEqual(toggleAuditPlatform(swapped.platforms, 'google_ai_mode', 2, null),
+    { platforms: ['chatgpt'], pending: null });
 });

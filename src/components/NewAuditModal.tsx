@@ -19,6 +19,7 @@ import {
   DEFAULT_AUDIT_LEVEL,
   estimateResponseCount,
   preferredPlatformsForLevel,
+  toggleAuditPlatform,
 } from '../lib/auditLevels';
 import type {
   AIPlatform,
@@ -48,6 +49,7 @@ export function NewAuditModal({
   const [ownedProducts, setOwnedProducts] = useState('');
   const [auditLevel, setAuditLevel] = useState<AuditLevel>(DEFAULT_AUDIT_LEVEL);
   const [platforms, setPlatforms] = useState<AIPlatform[]>(['claude']);
+  const [pending, setPending] = useState<AIPlatform | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const formBodyRef = useRef<HTMLDivElement>(null);
@@ -94,6 +96,7 @@ export function NewAuditModal({
 
   useEffect(() => {
     if (!open) return;
+    setPending(null);
     setPlatforms(preferredPlatformsForLevel(auditLevel, capabilities));
   }, [open, auditLevel, capabilitySignature]);
 
@@ -106,13 +109,9 @@ export function NewAuditModal({
     maxPlatforms > 0 && platforms.length >= maxPlatforms;
 
   const togglePlatform = (platform: AIPlatform) => {
-    setPlatforms((current) => {
-      if (current.includes(platform)) {
-        return current.filter((item) => item !== platform);
-      }
-      if (current.length >= maxPlatforms) return current;
-      return [...current, platform];
-    });
+    const next = toggleAuditPlatform(platforms, platform, maxPlatforms, pending);
+    setPlatforms(next.platforms);
+    setPending(next.pending);
   };
 
   const splitList = (value: string) =>
@@ -127,6 +126,7 @@ export function NewAuditModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (pending) return;
     setError(null);
 
     const trimmedUrl = websiteUrl.trim();
@@ -337,36 +337,40 @@ export function NewAuditModal({
                   {availablePlatforms.length > 1 && (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        setPending(null);
                         setPlatforms(
                           allPlatformsSelected
                             ? []
                             : preferredPlatformsForLevel(auditLevel, capabilities)
-                        )
-                      }
+                        );
+                      }}
                       className="text-[11px] font-semibold text-brand hover:underline"
                     >
-                      {allPlatformsSelected ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                      {allPlatformsSelected ? 'Bỏ chọn tất cả' : 'Chọn mặc định'}
                     </button>
                   )}
                 </div>
+                {pending && (
+                  <div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-card bg-yellow-light px-3 py-2 text-xs">
+                    <span>Chọn một nền tảng đang được đánh dấu để thay bằng <strong>{availablePlatforms.find(p => p.id === pending)?.label}</strong>.</span>
+                    <button type="button" className="font-semibold text-brand" onClick={() => setPending(null)}>Hủy</button>
+                  </div>
+                )}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {availablePlatforms.map((platform) => {
                     const active = platforms.includes(platform.id);
-                    const limitReached = !active && platforms.length >= maxPlatforms;
                     return (
                       <button
                         key={platform.id}
                         type="button"
                         onClick={() => togglePlatform(platform.id)}
                         aria-pressed={active}
-                        aria-disabled={limitReached}
-                        disabled={limitReached}
                         className={`flex items-center justify-between rounded-card border px-3.5 py-2.5 text-left transition-colors ${
                           active
                             ? 'border-brand bg-yellow-light/45'
-                            : limitReached
-                            ? 'cursor-not-allowed border-hairline bg-canvas opacity-45'
+                            : pending === platform.id
+                            ? 'border-brand bg-surface ring-1 ring-brand'
                             : 'border-hairline bg-canvas hover:border-hairline-soft hover:bg-surface'
                         }`}
                       >
@@ -382,7 +386,7 @@ export function NewAuditModal({
                           </span>
                           <span className="text-[12px] font-semibold text-ink">{platform.label}
                             {platform.id === 'google_ai_mode' && (
-                              <span className="block text-xs font-normal">DataForSEO · Tính phí theo truy vấn</span>
+                              <span className="block text-xs font-normal">DataForSEO</span>
                             )}
                           </span>
                         </span>
@@ -400,7 +404,7 @@ export function NewAuditModal({
                   tối đa <strong>{selectedLevel.max_platforms}</strong>; bạn có thể chọn 1–{selectedLevel.max_platforms} tùy nhu cầu
                   · dự kiến <strong>~{estimateResponseCount(auditLevel, platforms.length)} response</strong>.
                   {allPlatformsSelected && availablePlatforms.length > maxPlatforms
-                    ? ' Bỏ chọn một nền tảng để chọn nền tảng khác.'
+                    ? ' Chọn nền tảng khác để thay thế.'
                     : ' Chi phí tăng theo số nền tảng.'}
                 </p>
               </div>
@@ -486,7 +490,7 @@ export function NewAuditModal({
                 <button type="button" onClick={onClose} className="ui-btn-secondary px-4 py-2.5">
                   Hủy
                 </button>
-                <button type="submit" disabled={submitting || platforms.length === 0} className="ui-btn-primary px-5 py-2.5">
+                <button type="submit" disabled={!!pending || submitting || platforms.length === 0} className="ui-btn-primary px-5 py-2.5">
                   {submitting ? 'Đang khởi tạo...' : 'Bắt đầu đánh giá'}
                   {!submitting && <ArrowRight className="h-4 w-4" />}
                 </button>
