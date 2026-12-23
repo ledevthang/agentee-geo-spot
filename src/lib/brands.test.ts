@@ -22,6 +22,7 @@ function audit(partial: Partial<AuditListItem> & { id: string; created_at: strin
     created_at: partial.created_at,
     updated_at: partial.updated_at,
     technical_score: partial.technical_score ?? null,
+    discovery_score: partial.discovery_score,
     geo_total: partial.geo_total ?? null,
     visibility_score: partial.visibility_score ?? null,
     branded_score: partial.branded_score,
@@ -110,4 +111,14 @@ test('computes momentum for a specific audit against the next older completed au
   assert.equal(momentumForAudit(brand, 'new'), 5);
   assert.equal(momentumForAudit(brand, 'mid'), 5);
   assert.equal(momentumForAudit(brand, 'old'), null);
+});
+
+test('brand history uses GEO totals even when discovery is zero or moves differently', () => {
+  const [group] = groupAuditsByBrand([
+    audit({ id: 'new', created_at: '2026-12-02', geo_total: 52, discovery_score: 0 }),
+    audit({ id: 'old', created_at: '2026-12-01', geo_total: 47, discovery_score: 20 }),
+  ]);
+  assert.equal(group.latestScore, 52);
+  assert.equal(group.previousScore, 47);
+  assert.equal(group.delta, 5);
 });

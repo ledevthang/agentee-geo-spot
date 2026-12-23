@@ -103,7 +103,7 @@ export function groupAuditsByBrand(audits: AuditListItem[]): BrandGroup[] {
         }
       }
       const headlineScore = (audit: AuditListItem) =>
-        audit.discovery_score ?? audit.geo_total;
+        audit.geo_total;
       const completed = sorted.filter((audit) => headlineScore(audit) !== null);
       const latestCompleted = completed[0] ?? null;
       const previousCompleted = completed.slice(1).find(item=>item.comparison_key===latestCompleted?.comparison_key) ?? null;

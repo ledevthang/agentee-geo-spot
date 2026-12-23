@@ -1,3 +1,4 @@
+import { geoSummary } from './geoSummary';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -229,6 +230,15 @@ test('computeAuditScores separates branded vs unbranded, excludes failed calls, 
   assert.equal(scores.recommendation_share, 33.3);
   // GEO Total = 0.4 * 50 + 0.6 * 50 = 50
   assert.equal(scores.geo_total, 50);
+  const summary = geoSummary(scores);
+  assert.equal(summary.totalText, '50.0');
+  assert.equal(summary.health?.label, 'Cần cải thiện');
+  assert.equal(summary.discoveryText, '0.0');
+  assert.equal(summary.isZeroDiscovery, true);
+  const missing = geoSummary({ ...scores, unbranded_count: 0, unbranded_score: null });
+  assert.equal(missing.discoveryText, '—');
+  assert.equal(missing.isZeroDiscovery, false);
+  assert.equal(geoSummary().totalText, '—');
   assert.equal(scores.replaced_rate, 50);
   assert.equal(scores.top3_rate, 50);
   assert.equal(scores.top5_rate, 50);

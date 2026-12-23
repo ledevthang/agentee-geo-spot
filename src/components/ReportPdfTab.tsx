@@ -1,3 +1,4 @@
+import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileDown, Loader2, Printer } from 'lucide-react';
 import { BrandMark } from './BrandMark';
@@ -14,9 +15,7 @@ import { getReportDepthForConfig } from '../lib/reportDepth';
 import type { BrandGroup } from '../lib/brands';
 import {
   buildAppendixEvidenceSummary,
-  buildGeoVerdict,
   CATEGORY_LABELS,
-  getGeoHealth,
   isSelfProviderName,
   SCORING_RULES,
   VISIBILITY_LEVEL_LABELS,
@@ -245,26 +244,10 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
 
   const top5Rate = scores ? scores.top5_rate ?? scores.top3_rate : 0;
   const top10Rate = scores ? scores.top10_rate ?? top5Rate : 0;
-  const discoveryScore = scores?.discovery_score ?? scores?.unbranded_score ?? 0;
+  const { totalText, health, discoveryText, isZeroDiscovery, verdict } = geoSummary(scores);
   const brandDefenseScore = scores?.brand_defense_score ?? scores?.branded_score ?? null;
-  const health = scores ? getGeoHealth(discoveryScore) : null;
-  const verdict = scores
-    ? buildGeoVerdict({
-        geoTotal: discoveryScore,
-        brandedScore: scores.branded_score,
-        unbrandedScore: scores.unbranded_score,
-        mentionedRate: scores.unbranded_mentioned_rate ?? scores.mentioned_rate,
-        recommendedRate: scores.unbranded_recommended_rate ?? scores.recommended_rate,
-        replacedRate: scores.unbranded_replaced_rate ?? scores.replaced_rate,
-      })
-    : '';
   const unbrandedCount = scores?.unbranded_count ?? 0;
   const unbrandedRecommendedRate = scores?.unbranded_recommended_rate ?? 0;
-  const brandedMentionRate = scores?.branded_mentioned_rate ?? 0;
-  const isZeroDiscovery = Boolean(scores && discoveryScore <= 0.05 && unbrandedCount > 0);
-  const zeroDiscoveryVerdict = isZeroDiscovery
-    ? `AI chưa tự nhắc ${config.brand_name} trong ${unbrandedCount} câu hỏi khách chưa biết. Khi được hỏi tên, AI nhắc ${config.brand_name} ${brandedMentionRate.toFixed(0)}%.`
-    : verdict;
   const validResponses = scores?.valid_responses_count ?? 0;
   const missingResponses = scores?.missing_responses_count ?? 0;
   const ledger = scores?.sample_ledger;
@@ -405,28 +388,24 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
             {scores && (
               <div className="shrink-0 rounded-card border border-white/15 bg-white/10 px-4 py-2 text-right">
                 <div className="text-[10px] font-medium text-white/50">
-                  {isZeroDiscovery ? 'AI TỰ GỢI Ý' : 'ĐIỂM KHÁM PHÁ'}
+                  ĐIỂM GEO TỔNG
                 </div>
                 <div className="font-mono text-2xl font-bold tabular-nums text-white">
-                  {isZeroDiscovery ? `0/${unbrandedCount}` : discoveryScore.toFixed(1)}
-                  <span className="text-xs font-normal text-white/50">
-                    {isZeroDiscovery ? ' câu' : ' / 100'}
-                  </span>
+                  {totalText}
+                  <span className="text-xs font-normal text-white/50"> / 100</span>
                 </div>
                 <div className="mt-0.5 text-[9px] font-medium text-white/60">
-                  {isZeroDiscovery
-                    ? `Điểm 0.0/100 · Phòng thủ ${brandDefenseScore?.toFixed(1) ?? '—'}`
-                    : `Phòng thủ: ${brandDefenseScore?.toFixed(1) ?? '—'}`}
+                  Khám phá {discoveryText} · Phòng thủ {brandDefenseScore?.toFixed(1) ?? '—'}
                 </div>
                 {scores && (
                   <div
                     className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold ${
-                      isZeroDiscovery || health?.tone !== 'critical'
+                      health?.tone !== 'critical'
                         ? 'bg-brand-yellow text-ink'
                         : 'bg-[#f04438] text-white'
                     }`}
                   >
-                    {isZeroDiscovery ? 'Chưa có tín hiệu' : health?.label}
+                    {health?.label}
                   </div>
                 )}
               </div>
@@ -434,7 +413,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
           </div>
           {scores && (
             <p className="mt-3 border-t border-white/15 pt-3 text-[11px] leading-relaxed text-white/80">
-              {zeroDiscoveryVerdict}
+              {verdict}
             </p>
           )}
           {scores && missingResponses > 0 && (
@@ -476,7 +455,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
             <div className="md:col-span-4">
               <div className="flex items-center gap-2">
                 <div className="text-[10px] font-semibold uppercase tracking-[0.1em] text-slate-500">
-                  Điểm khám phá
+                  Điểm GEO tổng
                 </div>
                 {health && (
                   <span
@@ -491,11 +470,13 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                 )}
               </div>
               <div className="mt-1 font-mono text-3xl font-bold text-slate-900">
-                {discoveryScore.toFixed(1)}
+                {totalText}
                 <span className="text-xs font-normal text-slate-500"> /100</span>
               </div>
               <div className="mt-2 space-y-1 text-[10px] text-slate-600">
-                <div>Điểm kỹ thuật AI: <strong>{technical?.total_score.toFixed(1) ?? '—'}</strong></div>
+                <div>Hiển thị trên AI (60%) <strong>{validResponses ? scores?.visibility_score.toFixed(1) : '—'}</strong></div>
+                <div>Khám phá <strong>{discoveryText}</strong></div>
+                <div>Kỹ thuật (40%)  <strong>{technical?.total_score.toFixed(1) ?? '—'}</strong></div>
                 <div>
                   Điểm phòng thủ (khách đã biết):{' '}
                   <strong>{brandDefenseScore?.toFixed(1) ?? '—'}</strong>{' '}
@@ -684,21 +665,21 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
           <section className="space-y-3 print-avoid-break" data-pdf-keep>
             <h2 className="border-b border-slate-200 pb-2 font-display text-lg font-bold text-slate-900">
               {isZeroDiscovery
-                ? `${aiVisibilityNumber}. AI tự gợi ý: 0/${unbrandedCount} câu`
-                : `${aiVisibilityNumber}. Điểm khám phá & phễu Top 10 → Top 3 (${discoveryScore.toFixed(1)} ±${scores.visibility_ci_margin.toFixed(1)})`}
+                ? `${aiVisibilityNumber}. AI tự gợi ý: 0/${unbrandedCount} lượt`
+                : `${aiVisibilityNumber}. Điểm khám phá & phễu Top 10 → Top 3 (${discoveryText})`}
             </h2>
             <p className="text-xs text-slate-600">
               {isZeroDiscovery ? (
                 <>
-                  Khách chưa biết thương hiệu: <strong className="text-blue-700">0/{unbrandedCount} câu</strong>{' '}
+                  Khách chưa biết thương hiệu: <strong className="text-blue-700">0/{unbrandedCount} lượt</strong>{' '}
                   được nhắc · <strong className="text-blue-700">{unbrandedRecommendedRate.toFixed(1)}%</strong>{' '}
                   được gợi ý. Khách đã biết (điểm phòng thủ):{' '}
                   <strong className="text-slate-900">{brandDefenseScore?.toFixed(1) ?? '—'}</strong>.
                 </>
               ) : (
                 <>
-                  Khách chưa biết thương hiệu (điểm chính):{' '}
-                  <strong className="text-blue-700">{discoveryScore.toFixed(1)}</strong> · Khách đã biết
+                  Khách chưa biết thương hiệu (điểm khám phá):{' '}
+                  <strong className="text-blue-700">{discoveryText}</strong> · Khách đã biết
                   (điểm phòng thủ):{' '}
                   <strong className="text-slate-900">{brandDefenseScore?.toFixed(1) ?? '—'}</strong>
                 </>
@@ -706,7 +687,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
             </p>
             <p className="text-[10px] leading-relaxed text-slate-500">
               Phễu dưới đây chỉ tính {scores.unbranded_count} câu trả lời thuộc câu hỏi không chứa
-              tên thương hiệu. Tỷ lệ toàn bộ mẫu không dùng làm headline.
+              tên thương hiệu.
             </p>
 
             <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2">
@@ -1172,7 +1153,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
 
           <p>
             <strong>Công thức điểm:</strong> {SCORING_RULES.answerScore} {SCORING_RULES.visibilityScore}{' '}
-            {SCORING_RULES.discoveryScore} {SCORING_RULES.brandDefenseScore} {SCORING_RULES.geoTotal}
+            {SCORING_RULES.discoveryScore} {SCORING_RULES.brandDefenseScore} {geoFormula}.
           </p>
           <p>
             <strong>Chỉ số:</strong> {SCORING_RULES.mentionedRate} {SCORING_RULES.recommendedRate}{' '}
@@ -1193,8 +1174,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
             <strong>Lưu ý:</strong> Kết quả thu thập qua API kèm tìm kiếm web phản ánh độ hiện diện tại
             thời điểm đo, có thể dao động so với giao diện trò chuyện cá nhân hóa. Câu trả lời gốc, mô
             hình, thời điểm và trạng thái tìm kiếm web được lưu cho từng lượt trong tab Bằng chứng và
-            file JSON. Điểm khám phá (khách chưa biết thương hiệu) là chỉ số chính; điểm phòng thủ là
-            lớp đọc kèm.
+            file JSON. Điểm khám phá và điểm phòng thủ thể hiện kết quả khi câu hỏi không nêu và có nêu tên thương hiệu.
           </p>
         </section>
         )}

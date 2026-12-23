@@ -350,8 +350,7 @@ export function IabPanel({ audit, brand, variant = 'overview' }: IabPanelProps) 
           </p>
           <p className="mt-1">
             Nền tảng: {audit.config.platforms.join(', ') || '—'} · Thị trường: {marketLabel(audit.config.market)} ·
-            Mẫu hợp lệ: {metrics.sampleResponses} câu trả lời. Chỉ số IAB dùng toàn bộ mẫu; chỉ số
-            headline của báo cáo là điểm khám phá trên nhóm chưa biết thương hiệu.
+            Mẫu hợp lệ: {metrics.sampleResponses} câu trả lời. Chỉ số IAB dùng toàn bộ mẫu. Điểm GEO tổng gồm 40% điểm kỹ thuật và 60% điểm hiển thị trên AI.
           </p>
           <p className="mt-1">
             Sắc thái và mức độ gợi ý được suy ra từ thuộc tính AI nêu và mức hiển thị; cần kiểm tra

@@ -1,3 +1,4 @@
+import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -12,7 +13,7 @@ import {
   Sparkles,
   TrendingUp,
 } from 'lucide-react';
-import { buildGeoVerdict, getGeoHealth, PLATFORM_LABELS } from '../lib/scoring';
+import { PLATFORM_LABELS } from '../lib/scoring';
 import { friendlyCopy, technicalDimensionLabel } from '../lib/copy';
 import { getReportDepthForConfig } from '../lib/reportDepth';
 import { CompetitorAnalysisCard } from './CompetitorAnalysisCard';
@@ -240,34 +241,11 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
           .slice(0, depth.competitorLimit),
       ]
     : [];
-  const discoveryScore = scores?.discovery_score ?? scores?.unbranded_score ?? 0;
+  const { totalText, health, discoveryText, isZeroDiscovery, verdict } = geoSummary(scores);
   const brandDefenseScore = scores?.brand_defense_score ?? scores?.branded_score ?? null;
-  const health = getGeoHealth(discoveryScore);
-  const healthLabel = health.label;
-  const healthTone =
-    health.tone === 'critical' ? 'bg-[#f04438] text-white' : 'bg-brand-yellow text-ink';
-  const verdict = scores
-    ? buildGeoVerdict({
-        geoTotal: discoveryScore,
-        brandedScore: scores.branded_score,
-        unbrandedScore: scores.unbranded_score,
-        mentionedRate: scores.unbranded_mentioned_rate ?? scores.mentioned_rate,
-        recommendedRate: scores.unbranded_recommended_rate ?? scores.recommended_rate,
-        replacedRate: scores.unbranded_replaced_rate ?? scores.replaced_rate,
-      })
-    : '';
   const unbrandedCount = scores?.unbranded_count ?? 0;
-  const unbrandedMentionRate = scores?.unbranded_mentioned_rate ?? 0;
-  const brandedMentionRate = scores?.branded_mentioned_rate ?? 0;
-  const isZeroDiscovery = Boolean(scores && discoveryScore <= 0.05 && unbrandedCount > 0);
-  const discoveryValue = isZeroDiscovery ? `0/${unbrandedCount}` : discoveryScore.toFixed(1);
-  const discoverySuffix = isZeroDiscovery ? 'câu' : '/ 100';
-  const discoveryBadgeLabel = isZeroDiscovery ? 'Chưa có tín hiệu' : healthLabel;
-  const discoveryBadgeTone = isZeroDiscovery ? 'bg-brand-yellow text-ink' : healthTone;
-  const discoveryVerdict = isZeroDiscovery
-    ? `AI chưa tự nhắc ${config.brand_name} trong ${unbrandedCount} câu hỏi khách chưa biết. Khi được hỏi tên, AI nhắc ${config.brand_name} ${brandedMentionRate.toFixed(0)}%.`
-    : verdict;
-  const discoveryLabel = isZeroDiscovery ? 'AI tự gợi ý khi chưa biết' : 'Điểm khám phá';
+  const healthTone = health?.tone === 'critical' ? 'bg-[#f04438] text-white' : 'bg-brand-yellow text-ink';
+
   const topActions = synthesis?.action_plan.slice(0, 3) ?? [];
   const lastResponseAt = audit.responses
     .filter((response) => response.status === 'success')
@@ -298,25 +276,23 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 rounded-pill bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/80">
                 <Gauge className="h-3.5 w-3.5 text-brand-yellow" />
-                {discoveryLabel}
+                Điểm GEO tổng
               </span>
-              <span className={`rounded-pill px-3 py-1 text-[11px] font-bold ${discoveryBadgeTone}`}>
-                {discoveryBadgeLabel}
+              <span className={`rounded-pill px-3 py-1 text-[11px] font-bold ${healthTone}`}>
+                {health?.label ?? 'Chưa có điểm'}
               </span>
             </div>
             <div className="mt-7 flex items-end gap-2">
               <span className="font-mono text-[64px] font-semibold leading-none tracking-[-0.06em] text-white">
-                {discoveryValue}
+                {totalText}
               </span>
-              <span className="mb-2 font-mono text-sm text-white/50">{discoverySuffix}</span>
+              <span className="mb-2 font-mono text-sm text-white/50">/ 100</span>
             </div>
             <div className="mt-2 text-[11px] font-semibold text-white/70">
-              {isZeroDiscovery
-                ? `Điểm khám phá 0.0/100 · Phòng thủ ${brandDefenseScore?.toFixed(1) ?? '—'}/100`
-                : `Điểm phòng thủ (khách đã biết): ${brandDefenseScore?.toFixed(1) ?? '—'}`}
+              {scores ? `${scores.valid_responses_count} lượt trả lời hợp lệ` : 'Chờ kết quả đánh giá'}
             </div>
             <p className="mt-3 max-w-sm text-[13px] font-medium leading-relaxed text-white/85">
-              {discoveryVerdict}
+              {verdict}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px] text-white/50">
               <Clock3 className="h-3 w-3" />
@@ -352,7 +328,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               </button>
             </div>
             <div className="mt-6 border-t border-white/10 pt-4 font-mono text-[11px] text-white/45">
-              Điểm khám phá = khả năng AI tự gợi ý khi khách chưa biết thương hiệu
+              {geoFormula}
             </div>
           </div>
         </div>
@@ -372,15 +348,15 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
             }
           />
           <KpiTile
-            label={isZeroDiscovery ? 'AI tự nhắc khi chưa biết' : 'Điểm khám phá'}
-            value={scores ? discoveryValue : '—'}
-            suffix={isZeroDiscovery ? 'câu' : '/100'}
+            label="Điểm khám phá"
+            value={discoveryText}
+            suffix="/100"
             note={
-              scores
-                ? isZeroDiscovery
-                  ? `${unbrandedCount} câu chưa biết · ${unbrandedMentionRate.toFixed(1)}% được nhắc · ±${scores.visibility_ci_margin.toFixed(1)}`
-                  : `${scores.unbranded_count} lượt trả lời chưa biết · ±${scores.visibility_ci_margin.toFixed(1)}`
-                : 'Chờ chạy thu thập AI'
+              !unbrandedCount
+                ? 'Chưa đủ dữ liệu từ câu hỏi không nêu tên thương hiệu'
+                : isZeroDiscovery
+                  ? `AI chưa nhắc thương hiệu trong ${unbrandedCount} lượt trả lời không hỏi đích danh.`
+                  : `${unbrandedCount} lượt không hỏi đích danh · Tỷ lệ được nhắc ${scores?.unbranded_mentioned_rate?.toFixed(1) ?? '—'}%`
             }
             tone="yellow"
             icon={<Eye className="h-4 w-4" />}
@@ -393,14 +369,10 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
             icon={<Sparkles className="h-4 w-4" />}
           />
           <KpiTile
-            label="Tỷ lệ được nhắc (chưa biết)"
-            value={scores ? (scores.unbranded_mentioned_rate ?? scores.mentioned_rate).toFixed(1) : '—'}
-            suffix="%"
-            note={
-              scores
-                ? `${scores.unbranded_count} lượt chưa biết · đã biết ${(scores.branded_mentioned_rate ?? 0).toFixed(1)}% · ${scores.missing_responses_count} lượt loại`
-                : 'Chờ chạy thu thập AI'
-            }
+            label="Điểm hiển thị trên AI"
+            value={scores?.valid_responses_count ? scores.visibility_score.toFixed(1) : '—'}
+            suffix="/100"
+            note={scores ? `${scores.valid_responses_count} lượt hợp lệ · ${scores.missing_responses_count} lượt bị loại` : 'Chờ chạy thu thập AI'}
             tone="coral"
             icon={<TrendingUp className="h-4 w-4" />}
           />
