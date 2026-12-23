@@ -12,6 +12,8 @@ export interface AuditListItem {
     website_url: string;
     entity_type?: 'business'|'person';
     person_profile?: import('../types/audit').PersonProfile;
+    brand_aliases?: string[];
+    competitors?: string[];
     brand_name: string;
     market: string;
     industry?: string;

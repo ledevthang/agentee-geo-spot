@@ -49,19 +49,22 @@ export const profileLabels = {
   peers: 'Chuyên gia cùng ngành',
 };
 export type ProfileFields = Partial<Record<keyof typeof profileLabels, string>>;
-export function profileFields(c: AuditRunConfig): ProfileFields {
+export function profileFields(
+  c: Pick<AuditRunConfig, 'brand_name' | 'market' | 'person_profile'> &
+    Partial<Pick<AuditRunConfig, 'industry' | 'brand_aliases' | 'competitors'>>,
+): ProfileFields {
   const p = c.person_profile;
   return {
     name: p?.missing?.includes('name') ? '' : c.brand_name,
     role: p?.role,
     industry: c.industry,
     market: c.market,
-    aliases: c.brand_aliases.join(', '),
+    aliases: c.brand_aliases?.join(', '),
     organization: p?.organization,
     audience: p?.audience,
     positioning: p?.positioning,
     profiles: p?.profiles?.join(', '),
-    peers: c.competitors.join(', '),
+    peers: c.competitors?.join(', '),
   };
 }
 export function topics(c: AuditRunConfig) {

@@ -1,4 +1,6 @@
 import {ProfileInputs} from './ProfileFields';
+import { profileUrlKey, type SavedProfile } from '../lib/savedProfiles';
+import type { ProfileFields } from '../lib/person';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -33,6 +35,8 @@ interface NewAuditModalProps {
   open: boolean;
   capabilities: ServerCapabilities;
   defaultPerson?: boolean;
+  profiles?: SavedProfile[];
+  initialProfile?: SavedProfile;
   defaultWebsiteUrl?: string;
   onClose: () => void;
   onSubmit: (input: NewAuditInput) => Promise<void>;
@@ -42,11 +46,14 @@ export function NewAuditModal({
   open,
   capabilities,
   defaultWebsiteUrl = '', defaultPerson=false,
+  profiles = [], initialProfile,
   onClose,
   onSubmit,
 }: NewAuditModalProps) {
   const [person,setPerson] = useState(false);
-  const [fields,setFields] = useState<Record<string,string>>({});
+  const [fields,setFields] = useState<ProfileFields>({});
+  const [source, setSource] = useState<SavedProfile>();
+  const [edited, setEdited] = useState(false);
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [brandAliases, setBrandAliases] = useState('');
   const [brandDomains, setBrandDomains] = useState('');
@@ -92,13 +99,15 @@ export function NewAuditModal({
   useEffect(() => {
     if (!open) return;
     setPerson(defaultPerson);
-    setFields({});
+    setFields(initialProfile?.fields ?? {});
+    setSource(initialProfile);
+    setEdited(false);
     setWebsiteUrl(defaultWebsiteUrl);
     setBrandAliases('');
     setBrandDomains('');
     setOwnedProducts('');
     setError(null);
-  }, [open, defaultWebsiteUrl, defaultPerson]);
+  }, [open, defaultWebsiteUrl, defaultPerson, initialProfile]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +116,20 @@ export function NewAuditModal({
   }, [open, auditLevel, capabilitySignature]);
 
   if (!open) return null;
+
+  const urlKey = profileUrlKey(websiteUrl);
+  const differentUrl = !!source?.key && source.key !== urlKey;
+  const choices = profiles.filter(item => !urlKey || item.key === urlKey || !item.key);
+  if (source && !choices.some(item => item.id === source.id)) choices.unshift(source);
+  const selectProfile = (id: string) => {
+    if (edited && !window.confirm('Thay thế thông tin bổ sung bạn vừa sửa?')) return;
+    const next = choices.find(item => item.id === id);
+    setSource(next);
+    setFields(next?.fields ?? {});
+    if (next?.url) setWebsiteUrl(next.url);
+    setEdited(false);
+    setError(null);
+  };
 
   const selectedLevel = AUDIT_LEVELS[auditLevel];
   const availablePlatforms = AUDIT_PLATFORMS.filter((platform) => capabilities[platform.id]);
@@ -158,6 +181,7 @@ export function NewAuditModal({
       return;
     }
 
+    if (person && differentUrl && !window.confirm('Website đã thay đổi. Dùng hồ sơ đã chọn cho website mới?')) return;
     setSubmitting(true);
     try {
       await onSubmit({
@@ -165,7 +189,7 @@ export function NewAuditModal({
         entity_type:person?'person':'business',
         ...(person && {brand_name:fields.name,market:fields.market,industry:fields.industry,
           competitors:splitList(fields.peers || ''),
-          person_profile:{role:fields.role,organization:fields.organization,audience:fields.audience,
+          person_profile:{role:fields.role ?? '',organization:fields.organization,audience:fields.audience,
             positioning:fields.positioning,profiles:splitList(fields.profiles || '')}}),
         audit_level: auditLevel,
         platforms,
@@ -306,9 +330,26 @@ export function NewAuditModal({
                 </p>
               </div>
 
+              {person && choices.length > 0 && (
+                <div className="min-w-0 space-y-1.5">
+                  <label htmlFor="saved-person" className="block text-sm font-semibold text-ink">
+                    Dùng lại hồ sơ từ phiên trước <span className="font-normal text-muted-ink">(tùy chọn)</span>
+                  </label>
+                  <select id="saved-person" value={source?.id ?? ''} disabled={submitting}
+                    onChange={event => selectProfile(event.target.value)}
+                    className="ui-input h-10 w-full min-w-0 max-w-full truncate text-sm">
+                    <option value="">Không dùng hồ sơ cũ</option>
+                    {choices.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  </select>
+                  {source && <p role="status" className="text-xs text-slate-ink">
+                    {differentUrl ? 'Website khác với hồ sơ đã chọn. Hãy kiểm tra lại thông tin.' :
+                      'Đã điền hồ sơ. Các giá trị giữ lại sẽ được dùng như thông tin bạn cung cấp cho phiên mới.'}
+                  </p>}
+                </div>
+              )}
               {person && <details className="rounded-card border border-hairline-soft bg-surface px-4 py-3">
                 <summary className="cursor-pointer text-sm font-semibold text-ink">Bổ sung thông tin để đánh giá chính xác hơn <span className="font-normal text-muted-ink">(tùy chọn)</span></summary>
-                <ProfileInputs fields={fields} change={setFields}/>
+                <ProfileInputs fields={fields} change={next=>{setFields(next);setEdited(true);}}/>
               </details>}
               <div>
                 <div className="mb-2 flex items-center justify-between">

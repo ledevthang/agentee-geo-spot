@@ -16,6 +16,7 @@ import {
   parseProfile,
 } from '../../server/person.ts';
 import { brandProgressHistory, groupAuditsByBrand, type AuditListItem } from './brands.ts';
+import { profileUrlKey, savedProfiles } from './savedProfiles.ts';
 
 const c: AuditRunConfig = {
   entity_type: 'person',
@@ -32,18 +33,82 @@ const c: AuditRunConfig = {
   max_crawl_pages: 0,
 };
 const questions = personQuestions(c);
+test('Reusable profiles preserve all ten inputs, keep distinct versions and exclude unrelated sessions', () => {
+  const config = {
+    ...c,
+    website_url: 'https://www.example.org/an/',
+    market: 'Việt Name',
+    person_profile: { ...c.person_profile!, audience: 'SME', positioning: 'Cố vấn AI' },
+  };
+  const audit: AuditListItem = {
+    id: 'older',
+    config,
+    status: 'partial',
+    created_at: '2026-12-10',
+    technical_score: null,
+    geo_total: null,
+    visibility_score: null,
+  };
+  const profiles = savedProfiles([
+    audit,
+    { ...audit, id: 'recent', created_at: '2026-12-20' },
+    { ...audit, id: 'variant', config: { ...config, industry: 'Marketing' } },
+    { ...audit, id: 'sample', is_sample: true, created_at: '2026-12-22' },
+    { ...audit, id: 'other', config: { ...config, entity_type: 'business', market: 'Asia' } },
+    { ...audit, id: 'pending', status: 'crawling', config: { ...config, market: 'Europe' } },
+  ]);
+  assert.deepEqual(
+    profiles.map((p) => p.id),
+    ['recent', 'variant'],
+  );
+  assert.deepEqual(profiles[0].fields, {
+    name: c.brand_name,
+    market: 'Việt Nam',
+    industry: c.industry,
+    role: 'CEO',
+    organization: 'Alpha Group',
+    aliases: 'Alex Nguyen',
+    audience: 'SME',
+    positioning: 'Cố vấn AI',
+    profiles: 'https://example.org/alex',
+    peers: 'Trần Bình',
+  });
+  assert.equal(profiles[0].key, profileUrlKey('example.org/an'));
+  assert.notEqual(profiles[0].key, profileUrlKey('example.org/binh'));
+  assert.notEqual(profileUrlKey('example.org/?id=1'), profileUrlKey('example.org/?id=2'));
+  profiles[0].fields.name = 'Edited';
+  assert.equal(config.brand_name, c.brand_name);
+  assert.equal(config.market, 'Việt Name');
+  const unknown = {
+    ...config,
+    brand_name: 'example.org',
+    person_profile: { role: '', missing: ['name'] },
+  };
+  assert.equal(savedProfiles([{ ...audit, config: unknown }])[0].fields.name, '');
+});
 test('Vietnam market aliases and legacy Google Mode validation failures', async () => {
   const config = await updateFields(c, { market: 'Việt Name' });
   assert.equal(config.market, 'Việt Nam');
-  assert.ok(personQuestions(config).some(q => q.text.includes('tại Việt Nam?')));
+  assert.ok(personQuestions(config).some((q) => q.text.includes('tại Việt Nam?')));
   assert.equal(normalizeMarket('Viet Nam – English'), 'Việt Nam – English');
   assert.equal(normalizeMarket('Vietnam – English'), 'Vietnam – English');
   assert.equal(normalizeMarket('Singapore'), 'Singapore');
-  const error = { platform:'google_ai_mode', status:'error', error_message:'DataForSEO lỗi 40501' } as AIResponseRecord;
-  const legacy = {config:{...c, market:'Việt Name'},status:'partial' as const,responses:[error]};
+  const error = {
+    platform: 'google_ai_mode',
+    status: 'error',
+    error_message: 'DataForSEO lỗi 40501',
+  } as AIResponseRecord;
+  const legacy = {
+    config: { ...c, market: 'Việt Name' },
+    status: 'partial' as const,
+    responses: [error],
+  };
   assert.match(googleModeFailure(legacy)!, /40501.*Việt Nam/);
-  assert.equal(googleModeFailure({...legacy, status:'done'}), undefined);
-  assert.equal(googleModeFailure({...legacy, responses:[{...error,status:'missing_key'}]}), undefined);
+  assert.equal(googleModeFailure({ ...legacy, status: 'done' }), undefined);
+  assert.equal(
+    googleModeFailure({ ...legacy, responses: [{ ...error, status: 'missing_key' }] }),
+    undefined,
+  );
 });
 function response(
   q: AuditQuestion,

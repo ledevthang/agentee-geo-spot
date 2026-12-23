@@ -8,6 +8,8 @@ import { OrgCostOverview } from './components/OrgCostOverview';
 import { BrandMark } from './components/BrandMark';
 import { EvidenceQATab } from './components/EvidenceQATab';
 import { NewAuditModal } from './components/NewAuditModal';
+import type { SavedProfile } from './lib/savedProfiles';
+import { savedProfiles } from './lib/savedProfiles';
 import { OverviewTab } from './components/OverviewTab';
 import { PipelineBanner } from './components/PipelineBanner';
 import { ProgressTab } from './components/ProgressTab';
@@ -84,6 +86,8 @@ export default function App() {
   const [loadingList, setLoadingList] = useState(true);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [newPerson,setNewPerson]=useState(false);
+  const [initialProfile, setInitialProfile] = useState<SavedProfile>();
+  const profiles = useMemo(() => savedProfiles(audits), [audits]);
   const [newAuditPrefillUrl, setNewAuditPrefillUrl] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -350,7 +354,8 @@ export default function App() {
     }
   };
 
-  const openNewAudit = (websiteUrl = '',isPerson=false) => {
+  const openNewAudit = (websiteUrl = '',isPerson=false, profile?: SavedProfile) => {
+    setInitialProfile(profile);
     setNewPerson(isPerson);
     setNewAuditPrefillUrl(websiteUrl);
     setNewModalOpen(true);
@@ -824,7 +829,11 @@ export default function App() {
                 brand={activeBrand}
                 selectedId={selectedId}
                 onSelectAudit={handleSelectAudit}
-                onCreateAudit={url=>openNewAudit(url,!!activeBrand.latest.person_key)}
+                onCreateAudit={url=>{
+                  const selected = activeBrand.audits.find(a => a.id === selectedId) ?? activeBrand.latest;
+                  const [profile] = savedProfiles([selected]);
+                  openNewAudit(profile?.url ?? url, selected.config.entity_type === 'person', profile);
+                }}
               />
             </div>
           ) : !activeBrand && !activeAudit ? (
@@ -948,6 +957,7 @@ export default function App() {
         open={newModalOpen}
         capabilities={capabilities}
         defaultWebsiteUrl={newAuditPrefillUrl} defaultPerson={newPerson}
+        profiles={profiles} initialProfile={initialProfile}
         onClose={() => setNewModalOpen(false)}
         onSubmit={handleCreateAudit}
       />
