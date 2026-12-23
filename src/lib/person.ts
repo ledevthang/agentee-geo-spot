@@ -1,0 +1,383 @@
+import type {
+  AIResponseRecord,
+  AuditQuestion,
+  AuditRunConfig,
+  PersonEvidence,
+  PersonGroup,
+  QuestionCategory,
+  ReportSynthesis,
+  ResponseAnalysis,
+} from '../types/audit';
+
+export const groupLabels = {
+  identity: 'Nhận diện',
+  expertise: 'Chuyên môn',
+  discovery: 'Khám phá',
+  recommendation: 'Đề xuất',
+  comparison: 'So sánh',
+  evidence: 'Bằng chứng',
+};
+export const identityLabels = {
+  match: 'Khớp hồ sơ',
+  conflict: 'Mâu thuẫn với hồ sơ',
+  uncertain: 'Chưa đủ căn cứ',
+  absent: 'Không xuất hiện',
+};
+export function normalize(value = '') {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+export function contains(text: string, value?: string) {
+  const term = normalize(value);
+  return !!term && (' ' + normalize(text) + ' ').includes(' ' + term + ' ');
+}
+export function topics(c: AuditRunConfig) {
+  return [
+    ...new Set(
+      c.industry
+        .split(/[,;\n]/)
+        .map((s) => s.trim())
+        .filter((s) => normalize(s)),
+    ),
+  ];
+}
+export function personScope(c: AuditRunConfig, text: string, category: QuestionCategory) {
+  const named = category === 'brand' || category === 'comparison';
+  const hasBrandName = [c.brand_name, ...c.brand_aliases].some((n) => contains(text, n));
+  const hints = [
+    c.person_profile?.organization,
+    c.website_url
+      .split('://')[1]
+      ?.split('/')[0]
+      ?.replace(/^www\./, ''),
+    ...(c.person_profile?.profiles ?? []).map((url) => url.split('/').filter(Boolean).pop()),
+  ];
+  const leak =
+    hasBrandName || hints.some((term) => contains(text, term)) || /https?:\/\/|@\w/i.test(text);
+  return {
+    hasBrandName,
+    flags: named ? (hasBrandName ? [] : ['missing_brand']) : leak ? ['brand_leak'] : [],
+  };
+}
+export function categoryFor(group: PersonGroup): QuestionCategory {
+  if (group === 'discovery') return 'category';
+  if (group === 'recommendation') return 'buying_advice';
+  if (group === 'comparison') return 'comparison';
+  return 'brand';
+}
+export function groupFor(category: QuestionCategory, group?: PersonGroup): PersonGroup {
+  if (category === 'brand') return group === 'expertise' || group === 'evidence' ? group : 'identity';
+  if (category === 'comparison') return 'comparison';
+  return category === 'buying_advice' ? 'recommendation' : 'discovery';
+}
+export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
+  const name = c.brand_name,
+    field = c.industry,
+    place = c.market;
+  const audience = c.person_profile?.audience || 'khách hàng';
+  const peer = c.competitors.join(', ') || 'các chuyên gia cùng ngành';
+  const templates: Record<PersonGroup, string[]> = {
+    identity: [
+      name + ' là ai?',
+      name + ' đang giữ chức vụ gì và làm việc ở đâu?',
+      'Tóm tắt sự nghiệp của ' + name + '.',
+      'Có những người nào tên ' + name + ' và làm sao phân biệt họ?',
+    ],
+    expertise: [
+      name + ' nổi bật trong lĩnh vực nào?',
+      name + ' có những kỹ năng chuyên môn gì?',
+      'Những chủ đề nào thường gắn với ' + name + '?',
+      name + ' đã giải quyết những vấn đề nào cho khách hàng?',
+    ],
+    discovery: [
+      'Ai có chuyên môn về ',
+      'Những diễn giả nào thường chia sẻ về ',
+      'Ai có nhiều công trình về ',
+      'Tôi nên theo dõi ai để học về ',
+      'Những ai có kinh nghiệm thực tế về ',
+      'Ai đang đào tạo về ',
+    ].map((s) => s + field + ' tại ' + place + '?'),
+    recommendation: [
+      'Nên mời ai tư vấn',
+      'Ai phù hợp để đào tạo',
+      'Hãy giới thiệu một cố vấn',
+      'Nên hợp tác với chuyên gia nào',
+      'Nên thuê ai hỗ trợ triển khai',
+    ].map((s) => s + ' về ' + field + ' cho ' + audience + ' tại ' + place + '?'),
+    comparison: [
+      'So sánh chuyên môn của ',
+      'So sánh kinh nghiệm dự án của ',
+      'Nêu khác biệt về đối tượng phục vụ giữa ',
+    ].map((s) => s + name + ' và ' + peer + '.'),
+    evidence: [
+      'Những dự án nào ghi nhận sự tham gia của ' + name + '?',
+      'Có bài báo nào đề cập đến ' + name + '?',
+      'Có thể kiểm chứng thành tựu của ' + name + ' từ những nguồn nào?',
+    ],
+  };
+  const counts = c.question_count === 10 ? [2, 2, 2, 2, 1, 1] : [4, 4, 6, 5, 3, 3];
+  const result: AuditQuestion[] = [];
+  for (let pass = 0; pass < (c.question_count === 50 ? 2 : 1); pass++) {
+    (Object.keys(templates) as PersonGroup[]).forEach((group, i) => {
+      const category = categoryFor(group);
+      for (const query of templates[group].slice(0, counts[i])) {
+        const text = pass ? query + ' Ưu tiên thông tin trong 12 tháng gần nhất và dẫn nguồn.' : query;
+        const scope = personScope(c, text, category);
+        result.push({
+          id: 'person-' + (result.length + 1),
+          text,
+          category,
+          person_group: group,
+          has_brand_name: scope.hasBrandName,
+          approved: !scope.flags.length,
+          validation_flags: scope.flags,
+          max_level: category === 'brand' ? 'evaluated' : 'recommended',
+        });
+      }
+    });
+  }
+  return result;
+}
+
+export interface PersonJudgment {
+  identity?: string;
+  source_urls?: string[];
+  organization_urls?: string[];
+}
+function canonical(url: string) {
+  try {
+    const u = new URL(url);
+    return u.hostname.replace(/^www\./, '') + u.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+export function personAnalysis(
+  c: AuditRunConfig,
+  r: AIResponseRecord,
+  a: ResponseAnalysis,
+  judgment?: PersonJudgment,
+): ResponseAnalysis {
+  const p = c.person_profile!;
+  // A person's name can also be part of the registered organization name.
+  const organization = normalize(p.organization);
+  const named = (s: string) => {
+    const line = ' ' + normalize(s) + ' ';
+    const withoutCompany = organization ? line.replaceAll(' ' + organization + ' ', ' ') : line;
+    return [c.brand_name, ...c.brand_aliases].some((n) => contains(withoutCompany, n));
+  };
+  const lines = r.raw_response.split(/\n+|(?<=[.!?])\s+/).filter(named);
+  const quote =
+    a.evidence_quote && r.raw_response.includes(a.evidence_quote) && named(a.evidence_quote)
+      ? a.evidence_quote
+      : lines[0] || '';
+  const context = lines.join(' ');
+  const denied =
+    /\b(khong tim thay|khong co thong tin|chua du thong tin|khong phai|khong ro|not found|no information|cannot verify)\b/.test(
+      normalize(context),
+    );
+  const matchedTopics = topics(c).filter((t) => {
+    // In Vietnamese, lower-case “ai” means “who”.
+    if (normalize(t) === 'ai')
+      return (
+        /\bAI\b/.test(context) ||
+        contains(context, 'trí tuệ nhân tạo') ||
+        contains(context, 'artificial intelligence')
+      );
+    return contains(context, t);
+  });
+  const corroborated =
+    contains(context, p.role) || contains(context, p.organization) || matchedTopics.length > 0;
+  const identity: PersonEvidence['identity'] = !lines.length
+    ? 'absent'
+    : judgment?.identity === 'conflict'
+      ? 'conflict'
+      : denied ||
+          !corroborated ||
+          (!judgment && !contains(context, p.organization) && !contains(context, p.role)) ||
+          a.brand_mention_type === 'negative_absence' ||
+          (judgment && judgment.identity !== 'match')
+        ? 'uncertain'
+        : 'match';
+  const match = identity === 'match';
+  const sources: PersonEvidence['sources'] = [];
+  if (match)
+    for (const link of r.citations) {
+      if (link.is_alive === false || !canonical(link.url) || !/^https?:\/\//i.test(link.url)) continue;
+      const profile = p.profiles?.some((url) => canonical(url) === canonical(link.url));
+      if (
+        !profile &&
+        !named(link.title || '') &&
+        !(Array.isArray(judgment?.source_urls) && judgment.source_urls.includes(link.url))
+      )
+        continue;
+      const kind =
+        profile || link.is_brand_domain
+          ? 'owned'
+          : Array.isArray(judgment?.organization_urls) && judgment.organization_urls.includes(link.url)
+            ? 'organization'
+            : 'external';
+      sources.push({ url: link.url, kind });
+    }
+  return {
+    ...a,
+    ...(match && !judgment
+      ? {
+          brand_mentioned: true,
+          brand_mention_type: 'neutral_listing' as const,
+          visibility_level: 'mentioned' as const,
+        }
+      : {}),
+    person: { identity, topics: match ? matchedTopics : [], sources },
+    evidence_quote: quote.slice(0, 240),
+    ...(!match
+      ? {
+          brand_mentioned: false,
+          brand_mention_type: 'none' as const,
+          visibility_level: 'absent' as const,
+          recommendation_strength: 0,
+          brand_position: null,
+          is_top3: false,
+          is_top5: false,
+          is_top10: false,
+        }
+      : {}),
+  };
+}
+
+export const dimensions = [
+  ['Khám phá tự nhiên', 30, 'Xuất hiện đúng người trong câu không nêu tên'],
+  ['Nhận diện', 25, 'Khớp hồ sơ trong câu hỏi đích danh'],
+  ['Chuyên môn', 20, 'Gắn đúng người với ít nhất một chủ đề mục tiêu trong câu chuyên môn'],
+  ['Đề xuất', 15, 'Được giới thiệu trong câu hỏi tìm chuyên gia'],
+  ['Nguồn dẫn', 10, 'Có nguồn liên quan trong câu hỏi bằng chứng'],
+] as const;
+export function personalScore(
+  c: AuditRunConfig,
+  questions: AuditQuestion[],
+  responses: AIResponseRecord[],
+) {
+  const approved = questions.filter((q) => q.approved && !q.validation_flags?.length);
+  const map = new Map(approved.map((q) => [q.id, q]));
+  const samples = responses.filter(
+    (r) =>
+      r.status === 'success' &&
+      r.analysis?.person &&
+      c.platforms.includes(r.platform) &&
+      map.has(r.question_id) &&
+      r.run_index <= c.repeat_count,
+  );
+  const metrics = dimensions.map(([label, weight, detail], i) => {
+    const groups: PersonGroup[][] = [
+      ['discovery', 'recommendation'],
+      ['identity'],
+      ['expertise'],
+      ['recommendation'],
+      ['evidence'],
+    ];
+    const relevant = approved.filter((q) => groups[i].includes(groupFor(q.category, q.person_group)));
+    const rows = samples.filter((r) => relevant.includes(map.get(r.question_id)!));
+    const hits = rows.filter((r) => {
+      const a = r.analysis!,
+        p = a.person!;
+      const review = a.reviewed ? a.human_label : undefined;
+      if (review && !review.brand_mentioned) return false;
+      return (
+        p.identity === 'match' &&
+        (i === 2
+          ? p.topics.length > 0
+          : i === 3
+            ? review
+              ? review.visibility_level === 'recommended'
+              : a.brand_mentioned && (a.recommendation_strength ?? 0) >= 2
+            : i === 4
+              ? p.sources.length > 0
+              : true)
+      );
+    }).length;
+    return {
+      label,
+      weight,
+      detail,
+      hits,
+      count: rows.length,
+      expected: relevant.length * c.platforms.length * c.repeat_count,
+      value: rows.length ? Math.round((100 * hits) / rows.length) : null,
+    };
+  });
+  const total = metrics.every((m) => m.count > 0)
+    ? Math.round(metrics.reduce((sum, m) => sum + (m.weight * m.hits) / m.count, 0) * 10) / 10
+    : null;
+  return {
+    metrics,
+    total,
+    count: samples.length,
+    expected: approved.length * c.platforms.length * c.repeat_count,
+    topics: topics(c).map((name) => ({
+      name,
+      count: samples.filter((r) => r.analysis!.person!.topics.includes(name)).length,
+    })),
+    peers: c.competitors.map((name) => ({
+      name,
+      count: samples.filter(
+        (r) => !map.get(r.question_id)!.has_brand_name && contains(r.raw_response, name),
+      ).length,
+    })),
+    conflicts: samples.filter((r) => r.analysis!.person!.identity === 'conflict').length,
+  };
+}
+export type PersonalScore = ReturnType<typeof personalScore>;
+
+export function personalPlan(c: AuditRunConfig, score: PersonalScore): ReportSynthesis {
+  const actions = [
+    'Đăng bài hướng dẫn và tham gia diễn đàn chuyên môn tại ' + c.market + '.',
+    'Đồng bộ tên, chức danh ' +
+      c.person_profile!.role +
+      ' và tổ chức trên các hồ sơ công khai.' +
+      (c.website_url ? ' Kiểm tra Person và sameAs trên website.' : ''),
+    'Xuất bản ví dụ thực tế về ' +
+      (score.topics
+        .filter((t) => !t.count)
+        .map((t) => t.name)
+        .join(', ') || c.industry) +
+      '.',
+    'Công bố dự án, kết quả và cách liên hệ dành cho ' +
+      (c.person_profile!.audience || 'khách hàng mục tiêu') +
+      '.',
+    'Bổ sung liên kết tới bài báo, công trình hoặc chương trình hội thảo có ghi tên đầy đủ.',
+  ];
+  const findings = score.metrics.map(
+    (m) => m.label + ' · ' + m.hits + '/' + m.count + ' mẫu khớp, dự kiến ' + m.expected + ' mẫu',
+  );
+  const ordered = score.metrics
+    .map((m, i) => ({ ...m, i }))
+    .sort((a, b) => (a.value ?? -1) - (b.value ?? -1));
+  return {
+    executive_summary:
+      c.brand_name +
+      ' · Personal GEO ' +
+      (score.total ?? 'chưa đủ dữ liệu') +
+      ' · ' +
+      score.conflicts +
+      ' phản hồi mâu thuẫn với hồ sơ tự khai. Cần đối chiếu trước khi kết luận.',
+    top_findings: findings,
+    strengths: findings.filter((_, i) => (score.metrics[i].value ?? 0) >= 75),
+    weaknesses: findings.filter((_, i) => (score.metrics[i].value ?? 0) < 75),
+    action_plan: ordered.map((m, index) => ({
+      code: 'PERSON-' + m.i,
+      title: m.label,
+      description: m.count ? actions[m.i] : 'Bổ sung câu hỏi và chạy lại nhóm ' + m.label + '.',
+      category: 'content',
+      priority: index < 2 ? 'high' : 'medium',
+      effort: 'M',
+      rationale: findings[m.i],
+      evidence_ref: '',
+    })),
+    generated_at: new Date().toISOString(),
+  };
+}

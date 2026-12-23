@@ -1,3 +1,4 @@
+import { personAnalysis } from '../src/lib/person.ts';
 import { detectBrandMention } from '../src/lib/scoring.ts';
 import {
   detectBrandInText,
@@ -128,6 +129,7 @@ export function pickBestAnthropicModel(availableModelIds: string[]): string {
 export const COLLECTION_PROMPT_VERSION = 'geo-collect-v3';
 
 export interface CollectionEntityContext {
+  person?: boolean;
   brandName?: string;
   brandAliases?: string[];
   websiteUrl?: string;
@@ -280,6 +282,7 @@ export function buildCollectionQueryPrompt(
     }
   }
 
+  if (entity?.person) return baseText + '\n\nChỉ nêu thông tin công khai về cá nhân, dẫn nguồn khi có và nói rõ khi chưa đủ căn cứ.';
   const grounding = isBrandedQuestion ? buildEntityGrounding(entity, isVietnamese) : '';
 
   if (question.category === 'brand') {
@@ -536,7 +539,7 @@ export function buildDeterministicFallbackAnalysis(params: {
   else if (brandMentioned) level = 'mentioned';
   else if (brandUrlCited) level = 'source_only';
 
-  return {
+  const analysis: ResponseAnalysis = {
     brand_mentioned: brandMentioned,
     brand_mention_type: negativeAbsence
       ? 'negative_absence'
@@ -566,6 +569,7 @@ export function buildDeterministicFallbackAnalysis(params: {
     confidence: 0.45,
     reviewed: false,
   };
+  return config.entity_type==='person' ? personAnalysis(config,responseRecord,analysis) : analysis;
 }
 
 export function buildDeterministicFallbackSynthesis(params: {
@@ -588,7 +592,7 @@ export function buildDeterministicFallbackSynthesis(params: {
       `Phát hiện ${failedTechChecks.length} tiêu chí kỹ thuật cần cải thiện để tăng khả năng bot AI đọc và trích nguồn.`,
     ],
     strengths: [
-      scores.technical_score >= 60
+      (scores.technical_score ?? 0) >= 60
         ? `Nền tảng kỹ thuật GEO đạt mức khá (${scores.technical_score}/100).`
         : `Đã hoàn tất đo kiểm hiện diện thực tế trên ${scores.by_platform.length || 1} nền tảng AI.`,
       scores.mentioned_rate > 0

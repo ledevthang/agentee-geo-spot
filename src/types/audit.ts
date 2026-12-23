@@ -154,7 +154,26 @@ export interface TechnicalAuditResult {
   crawled_at: string;
 }
 
+export type PersonGroup = 'identity' | 'expertise' | 'discovery' | 'recommendation' | 'comparison' | 'evidence';
+
+export interface PersonProfile {
+  role: string;
+  organization?: string;
+  audience?: string;
+  positioning?: string;
+  profiles?: string[];
+  provenance?: 'self_reported';
+  verified?: false;
+}
+
+export interface PersonEvidence {
+  identity: 'match' | 'conflict' | 'uncertain' | 'absent';
+  topics: string[];
+  sources: { url: string; kind: 'owned' | 'organization' | 'external' }[];
+}
+
 export interface AuditQuestion {
+  person_group?: PersonGroup;
   id: string;
   text: string;
   /** Vietnamese translation for display; `text` remains the market-language query sent to AI. */
@@ -192,6 +211,7 @@ export interface HumanReviewLabel {
 }
 
 export interface ResponseAnalysis {
+  person?: PersonEvidence;
   brand_mentioned: boolean;
   brand_mention_type?: BrandMentionType;
   recommendation_strength?: number;
@@ -370,8 +390,9 @@ export interface SampleLedger {
 }
 
 export interface AuditScores {
-  geo_total: number;
-  technical_score: number;
+  personal?: import('../lib/person').PersonalScore;
+  geo_total: number | null;
+  technical_score: number | null;
   visibility_score: number;
   visibility_ci_margin: number;
   branded_score: number | null;
@@ -467,6 +488,8 @@ export interface ReportBlueprint {
 }
 
 export interface AuditRunConfig {
+  entity_type?: 'business' | 'person';
+  person_profile?: PersonProfile;
   website_url: string;
   brand_name: string;
   brand_aliases: string[];
@@ -490,7 +513,12 @@ export interface AuditRunConfig {
 }
 
 export interface NewAuditInput {
-  website_url: string;
+  entity_type?: 'business' | 'person';
+  person_profile?: PersonProfile;
+  market?: string;
+  industry?: string;
+  competitors?: string[];
+  website_url?: string;
   audit_level: AuditLevel;
   platforms: AIPlatform[];
   brand_name?: string;
@@ -513,6 +541,8 @@ export interface DetectedSiteIdentity {
 }
 
 export interface AuditRun {
+  person_sites?: { url: string; readable: boolean; name: boolean; person_schema: boolean; same_as: string[]; role: boolean; organization: boolean }[];
+  completed_actions?: string[];
   id: string;
   created_by_member_id?: string;
   source?: 'sitemate';

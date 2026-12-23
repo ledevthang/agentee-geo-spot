@@ -1,3 +1,5 @@
+import { personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
+import { inspectPersonSite } from './person.ts';
 import { hasDataForSeoCredentials } from './dataForSeo.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -75,6 +77,7 @@ class AuditStore {
                 run.responses ?? []
               );
               run.scores = computeAuditScores({
+                config: run.config,
                 technicalScore: run.technical?.total_score ?? 0,
                 questions: run.questions ?? [],
                 responses: baseResponses,
@@ -295,11 +298,27 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-export async function executeCrawlAndQuestionsPipeline(auditId: string): Promise<void> {
+export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQuestions?: AuditQuestion[]): Promise<void> {
   const run = auditStore.get(auditId);
   if (!run) return;
 
   try {
+    if (run.config.entity_type === 'person') {
+      const urls = [...new Set([run.config.website_url,...(run.config.person_profile?.profiles ?? [])].filter(Boolean))];
+      auditStore.update(auditId,r=>{
+        r.status='crawling';
+        r.progress_message='Đang đối chiếu hồ sơ công khai và chuẩn bị câu hỏi nhân hiệu…';
+        r.error_message=undefined;
+      });
+      const sites = await Promise.all(urls.map(url=>inspectPersonSite(run.config,url)));
+      auditStore.update(auditId,r=>{
+        r.person_sites=sites;
+        r.questions=copiedQuestions ?? personQuestions(r.config);
+        r.status='awaiting_approval';
+        r.progress_message='Đã tạo bộ câu hỏi nhân hiệu. Vui lòng rà soát trước khi chạy.';
+      });
+      return;
+    }
     auditStore.update(auditId, (r) => {
       r.status = 'crawling';
       r.error_message = undefined;
@@ -540,6 +559,7 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
+  if (run.config.entity_type==='person') throw new Error('Nhân hiệu không dùng điểm kỹ thuật website.');
   const technical = await crawlAndAuditWebsite({
     websiteUrl: run.config.website_url,
     scopeToPreview: run.source === 'sitemate',
@@ -573,6 +593,7 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
   let scores = run.scores;
   if (run.questions.length > 0 && run.responses.length > 0) {
     scores = computeAuditScores({
+      config: run.config,
       technicalScore: technical.total_score,
       questions: run.questions,
       responses: scoringResponsesForAudit(nextConfig, run.responses),
@@ -627,7 +648,7 @@ export async function executeRegenerateQuestions(auditId: string): Promise<Audit
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
   // Explicit user intent for fresh questions: never serve the 7-day cache here.
-  const questions = await generateQuestionsWithLLM(
+  const questions = run.config.entity_type === "person" ? personQuestions(run.config) : await generateQuestionsWithLLM(
     {
       config: run.config,
       siteContext: run.technical?.site_context_summary || run.config.industry,
@@ -663,7 +684,7 @@ function isRunnableQuestion(
 ): boolean {
   if (!question.approved || question.validation_flags?.length) return false;
   if (config) {
-    const scope = validateQuestionBrandScope({
+    const scope = config.entity_type === "person" ? personScope(config,question.text,question.category) : validateQuestionBrandScope({
       text: question.text,
       category: question.category,
       brandName: config.brand_name,
@@ -763,6 +784,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
   );
   const retryRuns = Math.max(0, run.config.retry_runs ?? levelConfig.retry_runs);
   const collectionEntity = {
+    person: run.config.entity_type === "person",
     brandName: run.config.brand_name,
     brandAliases: run.config.brand_aliases,
     websiteUrl: run.config.website_url,
@@ -1014,7 +1036,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
     auditStore.update(auditId, (r) => {
       r.status = 'scoring';
       r.responses = collectedResponses;
-      r.progress_message = 'Đang tính điểm GEO Technical, Visibility và Bảng đối thủ...';
+      r.progress_message = r.config.entity_type==='person' ? 'Đang tính điểm nhân hiệu…' : 'Đang tính điểm GEO Technical, Visibility và Bảng đối thủ...';
     });
 
     const latestRun = auditStore.get(auditId)!;
@@ -1024,6 +1046,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
     // single-run questions.
     const scoringResponses = scoringResponsesForAudit(latestRun.config, collectedResponses);
     const scores = computeAuditScores({
+      config: latestRun.config,
       technicalScore,
       questions: latestRun.questions,
       responses: scoringResponses,
@@ -1169,6 +1192,7 @@ export function forkAuditPlatformSubset(
   };
   const fork = auditStore.create(forkConfig, source.blueprint, source.org_id);
   const scores = computeAuditScores({
+    config: source.config,
     technicalScore: source.technical?.total_score ?? 0,
     questions,
     responses: baseResponses,
@@ -1185,8 +1209,9 @@ export function forkAuditPlatformSubset(
     run.questions = questions;
     run.responses = baseResponses;
     run.technical = source.technical;
+    run.person_sites = source.person_sites;
     run.scores = scores;
-    run.synthesis = undefined;
+    run.synthesis = scores.personal ? personalPlan(run.config,scores.personal) : undefined;
     run.status = validCount >= expected ? 'done' : 'partial';
     run.progress_message = `Bản ${selected.length} nền tảng từ ${source.config.brand_name} (${selected.join(', ')}).`;
   });
@@ -1223,6 +1248,7 @@ export async function executeReanalyzeOnly(auditId: string): Promise<AuditRun | 
   });
 
   const scores = computeAuditScores({
+    config: run.config,
     technicalScore: run.technical?.total_score ?? 0,
     questions: run.questions,
     responses: scoringResponsesForAudit(run.config, updatedResponses),
@@ -1238,6 +1264,7 @@ export async function executeReanalyzeOnly(auditId: string): Promise<AuditRun | 
 
   return auditStore.update(auditId, (r) => {
     r.responses = updatedResponses;
+    if (scores.personal) r.synthesis=personalPlan(r.config,scores.personal);
     r.scores = scores;
     r.progress_message = 'Đã phân loại và tính điểm lại từ dữ liệu thô đã lưu.';
   });
@@ -1255,6 +1282,7 @@ export function saveHumanQALabel(params: {
       target.analysis.reviewed = true;
       target.analysis.human_label = humanLabel;
       r.scores = computeAuditScores({
+        config: r.config,
         technicalScore: r.technical?.total_score ?? 0,
         questions: r.questions,
         responses: scoringResponsesForAudit(r.config, r.responses),
@@ -1267,6 +1295,7 @@ export function saveHumanQALabel(params: {
         platforms: r.config.platforms,
         repeatCount: r.config.repeat_count,
       });
+      if (r.scores.personal) r.synthesis=personalPlan(r.config,r.scores.personal);
     }
   });
 }

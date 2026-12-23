@@ -127,24 +127,29 @@ function requireAudit(req: express.Request, res: express.Response): AuditRun | n
   return run;
 }
 
+import { parseProfile } from './server/person.ts';
+import { groupFor, personScope } from './src/lib/person.ts';
+
 type AuditInput = Partial<AuditRunConfig> & { blueprint?: ReportBlueprint };
 type AuditAttribution = Pick<AuditRun, 'source' | 'created_by_member_id'> & { id?: string };
 
 async function createAudit(body: AuditInput, orgId: string, attribution?: AuditAttribution) {
   const rawUrl = String(body.website_url ?? '').trim();
 
-  if (!rawUrl) throw new Error('Vui lòng nhập URL website cần audit.');
+  const person = body.entity_type === 'person' && attribution?.source !== 'sitemate';
+  const profile = person ? await parseProfile(body) : undefined;
+  if (!rawUrl && !person) throw new Error('Vui lòng nhập URL website cần audit.');
 
-  const validatedUrl = await validatePublicUrl(rawUrl);
+  const validatedUrl = rawUrl ? await validatePublicUrl(rawUrl) : undefined;
   if (attribution?.source === 'sitemate') {
-    if (siteMatePreview(validatedUrl.href)?.root !== validatedUrl.href) {
+    if (!validatedUrl || siteMatePreview(validatedUrl.href)?.root !== validatedUrl.href) {
       throw new Error('URL bản xem thử SiteMate không hợp lệ.');
     }
     const existing = auditStore.get(attribution.id!);
     if (existing) return existing;
   }
   const brandName =
-    String(body.brand_name ?? '').trim() || deriveBrandFromUrl(validatedUrl.toString());
+    String(body.brand_name ?? '').trim() || deriveBrandFromUrl(validatedUrl!.toString());
   const market = String(body.market ?? '').trim() || 'Auto-detect';
   const auditLevel = normalizeAuditLevel(body.audit_level);
   const levelConfig = getAuditLevelConfig(auditLevel);
@@ -169,15 +174,17 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
     normalizedPlatforms.length > 0 ? normalizedPlatforms : (['claude'] as AIPlatform[]);
 
   const config: AuditRunConfig = {
-    website_url: validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname),
+    entity_type: person ? 'person' : 'business',
+    person_profile: profile,
+    website_url: validatedUrl ? validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname) : '',
     brand_name: brandName,
     brand_aliases: Array.isArray(body.brand_aliases)
       ? body.brand_aliases.map((s) => String(s).trim()).filter(Boolean)
       : [],
-    brand_domains: Array.isArray(body.brand_domains)
+    brand_domains: !person && Array.isArray(body.brand_domains)
       ? body.brand_domains.map((s) => String(s).trim()).filter(Boolean)
       : [],
-    owned_products: Array.isArray(body.owned_products)
+    owned_products: !person && Array.isArray(body.owned_products)
       ? body.owned_products.map((s) => String(s).trim()).filter(Boolean)
       : [],
     competitors: Array.isArray(body.competitors)
@@ -197,7 +204,7 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
     retry_runs: levelConfig.retry_runs,
   };
 
-  const autoBlueprint =
+  const autoBlueprint = person ? undefined :
     body.blueprint ??
     buildDeterministicFallbackBlueprint({
       brandName: config.brand_name,
@@ -722,11 +729,19 @@ async function startServer() {
       created_at: r.created_at,
       updated_at: r.updated_at,
       technical_score: r.technical?.total_score ?? null,
-      geo_total: r.scores?.geo_total ?? null,
+      geo_total: r.config.entity_type === "person" ? r.scores?.personal?.total ?? null : r.scores?.geo_total ?? null,
+      personal: r.scores?.personal,
+      person_key: r.config.entity_type==='person' ? 'person-'+createHash('sha256').update(JSON.stringify([
+        r.config.brand_name,r.config.person_profile?.organization,r.config.market,r.config.person_profile?.profiles?.[0] || r.config.website_url || r.config.person_profile?.role
+      ]).toLowerCase()).digest('hex').slice(0,24) : undefined,
+      comparison_key: r.config.entity_type==='person' ? createHash('sha256').update(JSON.stringify([
+        r.config.industry,r.config.person_profile?.role,r.config.brand_aliases,[...r.config.platforms].sort(),
+        r.questions.filter(q=>q.approved && !q.validation_flags?.length).map(q=>[q.text,q.person_group]),
+      ])).digest('hex') : undefined,
       visibility_score: r.scores?.visibility_score ?? null,
       branded_score: r.scores?.branded_score ?? null,
       unbranded_score: r.scores?.unbranded_score ?? null,
-      discovery_score: r.scores?.discovery_score ?? null,
+      discovery_score: r.config.entity_type === "person" ? null : r.scores?.discovery_score ?? null,
       brand_defense_score: r.scores?.brand_defense_score ?? null,
       last_measured_at: (() => {
         const successful = r.responses.filter((response) => response.status === 'success');
@@ -862,7 +877,7 @@ async function startServer() {
       .map((q, idx) => {
         const text = q.text.trim();
         const category = (q.category || 'category') as AuditQuestion['category'];
-        const brandScope = validateQuestionBrandScope({
+        const brandScope = run.config.entity_type === "person" ? personScope(run.config,text,category) : validateQuestionBrandScope({
           text,
           category,
           brandName: run.config.brand_name,
@@ -870,6 +885,7 @@ async function startServer() {
           websiteUrl: run.config.website_url,
         });
         return {
+          person_group: run.config.entity_type === "person" ? groupFor(category,q.person_group) : undefined,
           id: q.id || `q-${Date.now()}-${idx + 1}`,
           text,
           text_vi:
@@ -923,6 +939,36 @@ async function startServer() {
     }
   });
 
+  app.post('/api/audits/:id/person-actions', (req,res)=>{
+    const run = requireAudit(req,res);
+    if (!run) return;
+    const {code,completed} = req.body ?? {};
+    if(run.config.entity_type!=='person' || typeof completed!=='boolean' || !run.synthesis?.action_plan.some(item=>item.code===code)) {
+      res.status(400).json({error:'Hành động không hợp lệ.'});
+      return;
+    }
+    const audit = auditStore.update(run.id,r=>{
+      const codes = new Set(r.completed_actions);
+      if(completed) codes.add(code); else codes.delete(code);
+      r.completed_actions = [...codes];
+    });
+    res.json({audit});
+  });
+
+  app.post('/api/audits/:id/person-repeat', async (req,res)=>{
+    const run = requireAudit(req,res);
+    if(!run) return;
+    if(run.config.entity_type!=='person' || !run.questions.length) {
+      res.status(400).json({error:'Không có bộ câu hỏi nhân hiệu.'});
+      return;
+    }
+    const user = getSessionUser(req)!;
+    const member = orgStore.findMemberBySub(user.sub) ?? orgStore.findMemberByEmail(user.email);
+    const copy = auditStore.create(structuredClone(run.config),run.blueprint,user.org_id,{created_by_member_id:member?.id});
+    await executeCrawlAndQuestionsPipeline(copy.id, structuredClone(run.questions));
+    res.status(201).json({audit:auditStore.get(copy.id)});
+  });
+
   app.post('/api/audits/:id/run', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
@@ -932,7 +978,7 @@ async function startServer() {
       return;
     }
     void executeCollectAnalyzeAndReportPipeline(run.id, {
-      fresh: Boolean(req.body?.fresh),
+      fresh: Boolean(req.body?.fresh) || (run.config.entity_type==='person' && !req.body?.resume),
       resume: Boolean(req.body?.resume),
     });
     res.status(202).json({
@@ -1038,6 +1084,7 @@ async function startServer() {
       (question) => question.approved && !(question.validation_flags?.length)
     ).length;
     const scores = computeAuditScores({
+      config: run.config,
       technicalScore: run.technical?.total_score ?? 0,
       questions: run.questions,
       responses: baseResponses,

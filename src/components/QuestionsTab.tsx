@@ -1,3 +1,4 @@
+import { categoryFor, groupFor, groupLabels, personScope } from '../lib/person';
 import { useEffect, useState } from 'react';
 import { Languages, Play, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { CATEGORY_LABELS, VISIBILITY_LEVEL_LABELS } from '../lib/scoring';
@@ -37,7 +38,12 @@ export function QuestionsTab({
 }: QuestionsTabProps) {
   const [draft, setDraft] = useState<AuditQuestion[]>(audit.questions);
   const [dirty, setDirty] = useState(false);
-  const [catFilter, setCatFilter] = useState<'ALL' | QuestionCategory>('ALL');
+  const person = audit.config.entity_type === 'person';
+  const [catFilter, setCatFilter] = useState<'ALL' | QuestionCategory | keyof typeof groupLabels>('ALL');
+  const [newGroup, setNewGroup] = useState<keyof typeof groupLabels>('discovery');
+  const filterKey = (q: AuditQuestion) => person ? groupFor(q.category, q.person_group) : q.category;
+  const labels = person ? groupLabels : CATEGORY_LABELS;
+  const choices = person ? Object.keys(groupLabels) as (keyof typeof groupLabels)[] : CATEGORIES;
   const [newText, setNewText] = useState('');
   const [newCategory, setNewCategory] = useState<QuestionCategory>('category');
   const [newMaxLevel, setNewMaxLevel] = useState<VisibilityLevel>('recommended');
@@ -59,7 +65,7 @@ export function QuestionsTab({
         : 'Dịch sang tiếng Việt';
 
   const brandScopeFor = (text: string, category: QuestionCategory) =>
-    validateQuestionBrandScope({
+    audit.config.entity_type==='person' ? personScope(audit.config,text,category) : validateQuestionBrandScope({
       text,
       category,
       brandName: audit.config.brand_name,
@@ -100,11 +106,13 @@ export function QuestionsTab({
   const addCustomQuestion = () => {
     const trimmed = newText.trim();
     if (!trimmed || draft.length >= maxQuestions) return;
-    const scope = brandScopeFor(trimmed, newCategory);
+    const category = person ? categoryFor(newGroup) : newCategory;
+    const scope = brandScopeFor(trimmed, category);
     const item: AuditQuestion = {
       id: `q-custom-${Date.now()}`,
       text: trimmed,
-      category: newCategory,
+      category,
+      person_group: person ? newGroup : undefined,
       has_brand_name: scope.hasBrandName,
       validation_flags: scope.flags.length > 0 ? scope.flags : undefined,
       max_level: newMaxLevel,
@@ -123,7 +131,7 @@ export function QuestionsTab({
   };
 
   const visibleQuestions = draft.filter((q) =>
-    catFilter === 'ALL' ? true : q.category === catFilter
+    catFilter === 'ALL' ? true : filterKey(q) === catFilter
   );
 
   return (
@@ -140,8 +148,8 @@ export function QuestionsTab({
             </p>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <span className="ui-pill bg-teal-light text-slate-ink">{approvedCount}/{draft.length} đã duyệt</span>
-              <span className="ui-pill bg-rose-light text-[#600000]">Đã biết thương hiệu {brandedCount}</span>
-              <span className="ui-pill bg-coral-light text-[#600000]">Chưa biết thương hiệu {unbrandedCount}</span>
+              <span className="ui-pill bg-rose-light text-[#600000]">{person?'Đích danh':'Đã biết thương hiệu'} {brandedCount}</span>
+              <span className="ui-pill bg-coral-light text-[#600000]">{person?'Không nêu tên':'Chưa biết thương hiệu'} {unbrandedCount}</span>
               <span className="ui-pill bg-surface text-slate-ink">
                 {audit.config.repeat_count}× · {audit.config.platforms.length} AI ·{' '}
                 {approvedCount * audit.config.repeat_count * audit.config.platforms.length} lượt gọi
@@ -181,11 +189,11 @@ export function QuestionsTab({
         <button type="button" aria-pressed={catFilter === 'ALL'} onClick={() => setCatFilter('ALL')} className={`ui-tab ${catFilter === 'ALL' ? 'ui-tab-active' : ''}`}>
           Tất cả ({draft.length})
         </button>
-        {CATEGORIES.map((category) => {
-          const count = draft.filter((question) => question.category === category).length;
+        {choices.map((category) => {
+          const count = draft.filter((question) => filterKey(question) === category).length;
           return (
             <button key={category} type="button" aria-pressed={catFilter === category} onClick={() => setCatFilter(category)} className={`ui-tab ${catFilter === category ? 'ui-tab-active' : ''}`}>
-              {CATEGORY_LABELS[category]} ({count})
+              {(labels as Record<string,string>)[category]} ({count})
             </button>
           );
         })}
@@ -211,13 +219,13 @@ export function QuestionsTab({
             className="ui-input"
           />
           <select
-            value={newCategory}
-            onChange={(event) => setNewCategory(event.target.value as QuestionCategory)}
+            value={person ? newGroup : newCategory}
+            onChange={(event) => person ? setNewGroup(event.target.value as keyof typeof groupLabels) : setNewCategory(event.target.value as QuestionCategory)}
             aria-label="Nhóm câu hỏi mới"
             className="ui-input"
           >
-            {CATEGORIES.map((category) => (
-              <option key={category} value={category}>{CATEGORY_LABELS[category]}</option>
+            {choices.map((category) => (
+              <option key={category} value={category}>{(labels as Record<string,string>)[category]}</option>
             ))}
           </select>
           <select
@@ -294,7 +302,11 @@ export function QuestionsTab({
                     />
                   )}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <select
+                    {audit.config.entity_type==='person' ? <select aria-label="Nhóm câu hỏi nhân hiệu" className="rounded-pill border border-hairline bg-canvas px-2 py-1 text-xs"
+                      value={groupFor(question.category,question.person_group)} onChange={e=>{
+                        const group=e.target.value as keyof typeof groupLabels;
+                        updateItem(question.id,{person_group:group,category:categoryFor(group)});
+                      }}>{Object.entries(groupLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select> : <select
                       value={question.category}
                       onChange={(event) => updateItem(question.id, { category: event.target.value as QuestionCategory })}
                       aria-label={`Nhóm cho ${question.id}`}
@@ -303,9 +315,9 @@ export function QuestionsTab({
                       {CATEGORIES.map((category) => (
                         <option key={category} value={category}>{CATEGORY_LABELS[category]}</option>
                       ))}
-                    </select>
+                    </select>}
                     <span className={`ui-pill ${question.has_brand_name ? 'bg-rose-light text-[#600000]' : 'bg-teal-light text-slate-ink'}`}>
-                      {question.has_brand_name ? 'Người dùng đã biết đến thương hiệu' : 'Người dùng chưa biết đến thương hiệu'}
+                      {audit.config.entity_type==='person' ? (question.has_brand_name?'Đích danh':'Không nêu tên') : question.has_brand_name ? 'Người dùng đã biết đến thương hiệu' : 'Người dùng chưa biết đến thương hiệu'}
                     </span>
                     <select
                       value={question.max_level}
@@ -320,12 +332,12 @@ export function QuestionsTab({
                   </div>
                   {question.validation_flags?.includes('brand_leak') && (
                     <div className="mt-2 rounded-md bg-rose-light px-2 py-1 text-[10px] font-semibold text-[#600000]">
-                      Câu chưa biết thương hiệu đang chứa tên/website/sản phẩm của thương hiệu. Sửa câu hỏi hoặc đổi nhóm trước khi chạy.
+                      {person ? 'Câu hỏi có dấu hiệu tiết lộ tên, tổ chức hoặc hồ sơ cá nhân. Hãy sửa trước khi chạy.' : 'Câu chưa biết thương hiệu đang chứa tên/website/sản phẩm của thương hiệu. Sửa câu hỏi hoặc đổi nhóm trước khi chạy.'}
                     </div>
                   )}
                   {question.validation_flags?.includes('missing_brand') && (
                     <div className="mt-2 rounded-md bg-yellow-light px-2 py-1 text-[10px] font-semibold text-[#6b4e00]">
-                      Câu đã biết thương hiệu nhưng chưa nêu tên thương hiệu. Kiểm tra lại nội dung.
+                      {person ? 'Câu hỏi đích danh cần họ tên hoặc tên gọi khác.' : 'Câu đã biết thương hiệu nhưng chưa nêu tên thương hiệu. Kiểm tra lại nội dung.'}
                     </div>
                   )}
                 </div>

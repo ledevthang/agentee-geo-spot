@@ -66,7 +66,7 @@ export function PipelineBanner({
               <span className="text-brand">
                 Bước {Math.min(currentIdx + 1, STEPS.length)}/{STEPS.length}
               </span>
-              <span className="truncate text-muted-ink">{STEPS[currentIdx]?.label}</span>
+              <span className="truncate text-muted-ink">{currentIdx===0 && audit.config.entity_type==='person' ? 'Hồ sơ cá nhân' : STEPS[currentIdx]?.label}</span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-pill bg-hairline-soft">
               <div
@@ -107,7 +107,7 @@ export function PipelineBanner({
                       done ? 'text-success' : active ? 'text-brand' : 'text-muted-ink'
                     }`}
                   >
-                    {step.label}
+                    {idx===0 && audit.config.entity_type==='person' ? 'Hồ sơ cá nhân' : step.label}
                   </span>
                   {idx < STEPS.length - 1 && (
                     <span

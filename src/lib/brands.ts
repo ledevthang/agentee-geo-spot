@@ -5,8 +5,13 @@ import { AUDIT_LEVELS, inferAuditLevel } from './auditLevels';
 export interface AuditListItem {
   id: string;
   is_sample?: boolean;
+  person_key?: string;
+  comparison_key?: string;
+  personal?: import('./person').PersonalScore;
   config: {
     website_url: string;
+    entity_type?: 'business'|'person';
+    person_profile?: import('../types/audit').PersonProfile;
     brand_name: string;
     market: string;
     industry?: string;
@@ -74,7 +79,7 @@ export function groupAuditsByBrand(audits: AuditListItem[]): BrandGroup[] {
   const groups = new Map<string, AuditListItem[]>();
 
   for (const audit of audits) {
-    const key = brandKeyFromUrl(audit.config.website_url);
+    const key = audit.config.entity_type==='person' ? audit.person_key || 'person-'+audit.id : brandKeyFromUrl(audit.config.website_url);
     const existing = groups.get(key);
     if (existing) existing.push(audit);
     else groups.set(key, [audit]);
@@ -101,7 +106,7 @@ export function groupAuditsByBrand(audits: AuditListItem[]): BrandGroup[] {
         audit.discovery_score ?? audit.geo_total;
       const completed = sorted.filter((audit) => headlineScore(audit) !== null);
       const latestCompleted = completed[0] ?? null;
-      const previousCompleted = completed[1] ?? null;
+      const previousCompleted = completed.slice(1).find(item=>item.comparison_key===latestCompleted?.comparison_key) ?? null;
       const latestScore = latestCompleted ? headlineScore(latestCompleted) : null;
       const previousScore = previousCompleted ? headlineScore(previousCompleted) : null;
       const delta =
@@ -149,7 +154,9 @@ export function momentumForAudit(brand: BrandGroup, auditId: string): number | n
   const index = brand.audits.findIndex((audit) => audit.id === auditId);
   if (index < 0) return null;
   const current = brand.audits[index];
-  const previous = brand.audits.slice(index + 1).find((audit) => audit.geo_total !== null);
+  const previous = brand.audits.slice(index + 1).find(
+    (audit) => audit.geo_total !== null && audit.comparison_key === current.comparison_key
+  );
   if (current.geo_total === null || previous?.geo_total == null) {
     return null;
   }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileText, Loader2, LogOut, Menu, Plus, Settings, Shield, Wallet } from 'lucide-react';
+import { PersonReport,PersonProgress } from './components/PersonReport';
 import { ActionPlanTab } from './components/ActionPlanTab';
 import { AdminModal } from './components/AdminModal';
 import { CostsPage } from './components/CostsPage';
@@ -37,7 +38,7 @@ type WorkspaceTab =
   | 'action-plan'
   | 'report';
 
-const TAB_ITEMS: Array<{ id: WorkspaceTab; label: string }> = [
+const ALL_TABS: Array<{ id: WorkspaceTab; label: string }> = [
   { id: 'progress', label: 'Tiến trình' },
   { id: 'overview', label: 'Tổng quan' },
   { id: 'technical', label: 'Kỹ thuật' },
@@ -69,6 +70,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeAudit, setActiveAudit] = useState<AuditRun | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => (getAuditIdFromPath() ? 'overview' : 'progress'));
+  const person = activeAudit?.config.entity_type==='person';
+  const TAB_ITEMS = useMemo(()=>ALL_TABS.filter(t=>!person || t.id!=='technical'),[person]);
+  useEffect(()=>{if(person && activeTab==='technical') setActiveTab('overview');},[person,activeTab]);
   const activeTabInList = TAB_ITEMS.some((tab) => tab.id === activeTab);
   const [capabilities, setCapabilities] = useState<ServerCapabilities>({
     gemini: false,
@@ -248,7 +252,7 @@ export default function App() {
       const nextTab = TAB_ITEMS[nextIndex];
       if (nextTab) setActiveTab(nextTab.id);
     },
-    []
+    [TAB_ITEMS]
   );
 
   // Poll while an audit is actively executing
@@ -309,7 +313,24 @@ export default function App() {
     applyAudit(data.audit);
     setNewAuditPrefillUrl('');
     setActiveTab('progress');
-    showToast('Đã tạo phiên đánh giá. Đang đọc dữ liệu website...');
+    showToast(input.entity_type==='person'?'Đã tạo phiên đánh giá nhân hiệu.':'Đã tạo phiên đánh giá. Đang đọc dữ liệu website...');
+  };
+
+  const personUpdate = async (id:string, action:'person-actions'|'person-repeat',body={})=>{
+    setBusyAction(action);
+    setBannerError(null);
+    try {
+      const res=await fetch(apiUrl('/api/audits/'+id+'/'+action),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const data=await parseApiJson<{audit:AuditRun;error?:string}>(res);
+      if(!res.ok) throw new Error(data.error);
+      if(action==='person-repeat'){
+        await fetchListAndHealth();
+        setSelectedId(data.audit.id);
+        setActiveTab('questions');
+      }
+      applyAudit(data.audit);
+    } catch(err){setBannerError(err instanceof Error?err.message:'Không cập nhật được nhân hiệu.');}
+    finally {setBusyAction(null);}
   };
 
   const handleDeleteAudit = async (id: string) => {
@@ -796,12 +817,13 @@ export default function App() {
                   busyAction={busyAction}
                 />
               )}
-              <ProgressTab
+              {activeBrand.latest.person_key ? <PersonProgress brand={activeBrand} selectedId={selectedId} select={handleSelectAudit}
+                busy={!!busyAction} repeat={id=>personUpdate(id,'person-repeat')}/> : <ProgressTab
                 brand={activeBrand}
                 selectedId={selectedId}
                 onSelectAudit={handleSelectAudit}
                 onCreateAudit={openNewAudit}
-              />
+              />}
             </div>
           ) : !activeBrand && !activeAudit ? (
             <div className="ui-feature-card py-14 text-center">
@@ -812,7 +834,7 @@ export default function App() {
                 Chưa có phiên đánh giá nào
               </h1>
               <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-ink">
-                Bắt đầu bằng một website URL. Hệ thống sẽ chạy đánh giá GEO và trả về điểm số,
+                Bắt đầu bằng website doanh nghiệp hoặc hồ sơ cá nhân. Hệ thống sẽ chạy đánh giá GEO và trả về điểm số,
                 bằng chứng cùng kế hoạch hành động cải thiện.
               </p>
               <button
@@ -837,7 +859,7 @@ export default function App() {
             <>
               <div className="no-print mb-4 flex flex-wrap items-center gap-2">
                 <span className="ui-pill border border-hairline bg-canvas text-slate-ink">
-                  {activeAudit.config.website_url.replace(/^https?:\/\//, '')}
+                  {person ? 'Nhân hiệu' : activeAudit.config.website_url.replace(/^https?:\/\//, '')}
                 </span>
                 <span className="ui-pill border border-hairline bg-canvas text-slate-ink">
                   {marketLabel(activeAudit.config.market)}
@@ -867,7 +889,10 @@ export default function App() {
               />
 
               <div id="workspace-panel" role="tabpanel" aria-label="Nội dung tab đang chọn">
-              {activeTab === 'overview' && (
+              {person && (activeTab==='overview'||activeTab==='action-plan'||activeTab==='report') &&
+                <PersonReport key={activeAudit.id} audit={activeAudit} mode={activeTab} busy={!!busyAction}
+                  toggle={(code,completed)=>personUpdate(activeAudit.id,'person-actions',{code,completed})} />}
+              {!person && activeTab === 'overview' && (
                 <OverviewTab
                   audit={activeAudit}
                   brand={auditBrandMetric}
@@ -877,7 +902,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'technical' && (
+              {!person && activeTab === 'technical' && (
                 <TechnicalTab
                   audit={activeAudit}
                   onRecrawl={handleRecrawl}
@@ -886,7 +911,7 @@ export default function App() {
               )}
 
               {activeTab === 'questions' && (
-                <QuestionsTab
+                <QuestionsTab key={activeAudit.id}
                   audit={activeAudit}
                   onSaveQuestions={handleSaveQuestions}
                   onRegenerate={handleRegenerateQuestions}
@@ -905,7 +930,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'action-plan' && (
+              {!person && activeTab === 'action-plan' && (
                 <ActionPlanTab
                   audit={activeAudit}
                   onResynthesize={handleResynthesize}
@@ -913,7 +938,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'report' && <ReportPdfTab audit={activeAudit} brand={auditBrandMetric} />}
+              {!person && activeTab === 'report' && <ReportPdfTab audit={activeAudit} brand={auditBrandMetric} />}
               </div>
             </>
           )}

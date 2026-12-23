@@ -1,3 +1,4 @@
+import { personalScore } from './person.ts';
 import { siteMatePreview } from './siteMatePreview';
 import type {
   AIPlatform,
@@ -294,6 +295,7 @@ export function isSelfProviderName(
 }
 
 export function computeAuditScores(params: {
+  config?: import("../types/audit").AuditRunConfig;
   technicalScore: number;
   questions: AuditQuestion[];
   responses: AIResponseRecord[];
@@ -924,9 +926,13 @@ export function computeAuditScores(params: {
   const geoTotal =
     Math.round((0.4 * technicalScore + 0.6 * visibilityScore) * 10) / 10;
 
+  const personal = params.config?.entity_type === 'person'
+    ? personalScore(params.config, questions, validResponses)
+    : undefined;
   return {
-    geo_total: geoTotal,
-    technical_score: Math.round(technicalScore * 10) / 10,
+    personal,
+    geo_total: personal ? personal.total : geoTotal,
+    technical_score: personal ? null : Math.round(technicalScore * 10) / 10,
     visibility_score: visibilityScore,
     visibility_ci_margin: visibilityCiMargin,
     branded_score: brandedScore,
@@ -962,7 +968,7 @@ export function computeAuditScores(params: {
     missing_responses_count: excludedResponses,
     scored_question_count: new Set(scoredEntries.map((entry) => entry.question!.id)).size,
     negative_mention_count: negativeMentionCount,
-    formula_version: SCORING_RULES.version,
+    formula_version: personal ? 'personal-geo-v1' : SCORING_RULES.version,
     sample_ledger: sampleLedger,
     by_platform: byPlatform,
     by_category: byCategory,

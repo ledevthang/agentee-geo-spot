@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/scoring.test.ts src/lib/brandLeak.test.ts src/lib/cost.test.ts src/lib/pdfPagination.test.ts src/lib/auditLevels.test.ts src/lib/reportDepth.test.ts src/lib/retrySelection.test.ts src/lib/businessType.test.ts src/lib/siteIdentity.test.ts src/lib/brands.test.ts src/lib/iab.test.ts server/urlSecurity.test.ts server/aiHelpers.test.ts server/crawler.test.ts server/citationResolver.test.ts server/orgStore.test.ts server/tenancy.test.ts src/lib/competitors.test.ts",
+    "test": "tsx --test src/lib/person.test.ts src/lib/scoring.test.ts src/lib/brandLeak.test.ts src/lib/cost.test.ts src/lib/pdfPagination.test.ts src/lib/auditLevels.test.ts src/lib/reportDepth.test.ts src/lib/retrySelection.test.ts src/lib/businessType.test.ts src/lib/siteIdentity.test.ts src/lib/brands.test.ts src/lib/iab.test.ts server/urlSecurity.test.ts server/aiHelpers.test.ts server/crawler.test.ts server/citationResolver.test.ts server/orgStore.test.ts server/tenancy.test.ts src/lib/competitors.test.ts",
     "verify": "npm run lint && npm test && npm run build"
   },
   "engines": {

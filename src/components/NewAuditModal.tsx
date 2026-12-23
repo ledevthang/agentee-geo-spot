@@ -43,6 +43,8 @@ export function NewAuditModal({
   onClose,
   onSubmit,
 }: NewAuditModalProps) {
+  const [person,setPerson] = useState(false);
+  const [fields,setFields] = useState<Record<string,string>>({});
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [brandAliases, setBrandAliases] = useState('');
   const [brandDomains, setBrandDomains] = useState('');
@@ -87,6 +89,8 @@ export function NewAuditModal({
 
   useEffect(() => {
     if (!open) return;
+    setPerson(false);
+    setFields({market:'Việt Nam'});
     setWebsiteUrl(defaultWebsiteUrl);
     setBrandAliases('');
     setBrandDomains('');
@@ -130,13 +134,13 @@ export function NewAuditModal({
     setError(null);
 
     const trimmedUrl = websiteUrl.trim();
-    if (!trimmedUrl) {
+    if (!person && !trimmedUrl) {
       setError('Vui lòng nhập URL website cần đánh giá.');
       return;
     }
 
     const candidate = /^https?:\/\//i.test(trimmedUrl) ? trimmedUrl : `https://${trimmedUrl}`;
-    try {
+    if (trimmedUrl) try {
       const parsed = new URL(candidate);
       if (!parsed.hostname.includes('.')) {
         setError('URL cần chứa tên miền hợp lệ (ví dụ: https://company.com).');
@@ -155,10 +159,15 @@ export function NewAuditModal({
     setSubmitting(true);
     try {
       await onSubmit({
-        website_url: candidate,
+        website_url: trimmedUrl ? candidate : '',
+        entity_type:person?'person':'business',
+        ...(person && {brand_name:fields.name,market:fields.market,industry:fields.industry,
+          competitors:splitList(fields.peers || ''),
+          person_profile:{role:fields.role,organization:fields.organization,audience:fields.audience,
+            positioning:fields.positioning,profiles:splitList(fields.profiles || '')}}),
         audit_level: auditLevel,
         platforms,
-        brand_aliases: splitList(brandAliases),
+        brand_aliases: splitList(person ? fields.aliases || '' : brandAliases),
         brand_domains: splitList(brandDomains),
         owned_products: splitList(ownedProducts),
       });
@@ -209,13 +218,12 @@ export function NewAuditModal({
               Đo mức độ hiện diện của bạn trên AI Search.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-white/65">
-              Chỉ cần một URL. GEOSpot tự nhận diện thương hiệu, thị trường và đối thủ,
-              rồi trả về báo cáo GEO đầy đủ.
+              {person ? 'Đo khả năng AI nhận diện và giới thiệu bạn trong lĩnh vực chuyên môn.' : 'Chỉ cần một URL. GEOSpot tự nhận diện thương hiệu, thị trường và đối thủ, rồi trả về báo cáo GEO đầy đủ.'}
             </p>
 
             <div className="mt-8 space-y-3">
               {[
-                { icon: ShieldCheck, text: 'Đọc website & chấm điểm kỹ thuật D1–D6' },
+                { icon: ShieldCheck, text: person ? 'Đối chiếu danh tính và chuyên môn' : 'Đọc website & chấm điểm kỹ thuật D1–D6' },
                 { icon: Bot, text: 'Đo câu trả lời thật trên Claude / Gemini / ChatGPT' },
                 { icon: FileText, text: 'Kế hoạch hành động ưu tiên + báo cáo PDF' },
               ].map((item) => (
@@ -247,7 +255,7 @@ export function NewAuditModal({
                 Khởi tạo phiên đánh giá GEO
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-slate-ink">
-                Chỉ cần website URL — hệ thống tự nhận diện thương hiệu, thị trường và đối thủ.
+                {person ? 'Dùng thông tin nghề nghiệp công khai. Hồ sơ tự khai dùng để đối chiếu, chưa được xác minh.' : 'Nhập website để nhận diện thương hiệu, thị trường và đối thủ.'}
               </p>
             </div>
             <button type="button" onClick={onClose} className="ui-icon-btn" aria-label="Đóng hộp thoại">
@@ -266,9 +274,26 @@ export function NewAuditModal({
                 </div>
               )}
 
+              <div className="grid grid-cols-2 gap-2 rounded-card bg-surface p-1">
+                {['Thương hiệu','Nhân hiệu'].map((label,i)=><button key={label} type="button" aria-pressed={person===!!i}
+                  className={'rounded-card py-3 text-sm font-semibold '+(person===!!i?'bg-brand text-white':'text-slate-ink')}
+                  onClick={()=>{if(person!==!!i){setWebsiteUrl('');setError(null);setPerson(!!i);}}}>{label}</button>)}
+              </div>
+              {person && <div className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ['name','Họ và tên','Nguyễn Văn An'],['role','Chức danh','Founder'],
+                  ['industry','Chuyên môn','AI, chuyển đổi số'],['market','Thị trường','Việt Nam'],
+                  ['aliases','Nghệ danh, tên khác','Alex Nguyen'],['organization','Tổ chức','ABC Technology'],
+                  ['audience','Khách hàng mục tiêu','Doanh nghiệp SME'],['positioning','Định vị mong muốn','Cố vấn AI cho SME'],
+                  ['profiles','URL hồ sơ công khai','https://www.linkedin.com/in/…'],['peers','Chuyên gia cùng ngành','Tên từng người'],
+                ].map(([key,label,hint],i)=><label key={key} className="text-xs font-semibold text-ink">{label}{i<4?' *':''}
+                  <input required={i<4} className="ui-input mt-1 h-10 text-sm font-normal" value={fields[key]||''} placeholder={hint}
+                    onChange={e=>setFields({...fields,[key]:e.target.value})}/></label>)}
+                <p className="text-xs text-slate-ink sm:col-span-2">Phân cách nhiều mục bằng dấu phẩy. Hệ thống sẽ đọc tối đa 5 hồ sơ công khai. Bộ câu hỏi mặc định dùng tiếng Việt.</p>
+              </div>}
               <div>
-                <label htmlFor="audit-url" className="mb-2 flex items-center gap-1 text-sm font-semibold text-ink">
-                  Website URL <span className="text-[#c71515]">*</span>
+                <label htmlFor="audit-url"  className="mb-2 flex items-center gap-1 text-sm font-semibold text-ink">
+                  {person ? 'Website cá nhân (tùy chọn)' : 'Website URL *'}
                 </label>
                 <div className="relative">
                   <Globe2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-ink" />
@@ -283,7 +308,7 @@ export function NewAuditModal({
                   />
                 </div>
                 <p className="mt-1.5 text-[11px] text-muted-ink">
-                  Ví dụ: https://twendeesoft.com — không cần nhập tên thương hiệu.
+                  {person ? 'Website dùng để kiểm tra hồ sơ và dữ liệu cấu trúc, không tính vào điểm.' : 'Ví dụ: https://twendeesoft.com — không cần nhập tên thương hiệu.'}
                 </p>
               </div>
 
@@ -317,7 +342,7 @@ export function NewAuditModal({
                           )}
                         </div>
                         <div className="mt-1 text-[11px] leading-relaxed text-slate-ink">
-                          {config.description}
+                          {person ? config.description.split(' · ').slice(0,-1).join(' · ') : config.description}
                         </div>
                         <div className="mt-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-ink">
                           {AUDIT_LEVEL_TIME[level]}
@@ -327,7 +352,7 @@ export function NewAuditModal({
                   })}
                 </div>
                 <p className="mt-2 text-[11px] text-muted-ink">
-                  {selectedLevel.label} · {selectedLevel.description}
+                  {selectedLevel.label} · {person ? selectedLevel.description.split(' · ').slice(0,-1).join(' · ') : selectedLevel.description}
                 </p>
               </div>
 
@@ -409,7 +434,7 @@ export function NewAuditModal({
                 </p>
               </div>
 
-              <details className="rounded-card border border-hairline-soft bg-surface px-4 py-3 text-[11px] leading-relaxed text-slate-ink">
+              {!person && <><details className="rounded-card border border-hairline-soft bg-surface px-4 py-3 text-[11px] leading-relaxed text-slate-ink">
                 <summary className="cursor-pointer font-semibold text-ink">
                   Hồ sơ thương hiệu (tuỳ chọn, giúp tách đúng thương hiệu và sản phẩm con)
                 </summary>
@@ -452,6 +477,7 @@ export function NewAuditModal({
                 tên gọi khác, thị trường/ngôn ngữ, ngành và đối thủ từ nội dung website và câu trả lời AI.
               </div>
 
+              </>}
               {availablePlatforms.length === 0 && (
                 <div role="alert" className="rounded-card border border-coral-light bg-coral-light/35 px-4 py-3 text-[11px] leading-relaxed text-[#600000]">
                   Chưa có nền tảng AI khả dụng. Cần nạp credit cho Claude/OpenAI/DeepSeek hoặc bật Gemini Google Search trước khi tạo audit.
@@ -464,8 +490,8 @@ export function NewAuditModal({
                 </div>
                 <ol className="mt-3 grid grid-cols-1 gap-2 text-[11px] leading-relaxed text-slate-ink sm:grid-cols-2">
                   {[
-                    'Nhập URL website',
-                    'Đọc website & chấm điểm kỹ thuật',
+                    person ? 'Nhập hồ sơ cá nhân' : 'Nhập URL website',
+                    person ? 'Duyệt bộ câu hỏi nhân hiệu' : 'Đọc website & chấm điểm kỹ thuật',
                     'Hỏi AI & thu thập câu trả lời',
                     'Chấm điểm & phân tích',
                     'Kế hoạch hành động & báo cáo',
@@ -484,7 +510,7 @@ export function NewAuditModal({
             <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-canvas px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-7">
               <div className="hidden items-center gap-1.5 text-[11px] text-muted-ink sm:flex">
                 <Sparkles className="h-3.5 w-3.5 text-yellow-deep" />
-                Báo cáo gồm điểm GEO, D1–D6, đối thủ, kế hoạch hành động. Hệ thống ưu tiên dùng lại kết quả gần đây; nút Đo lại AI sẽ đo mới.
+                {person ? 'Mỗi lần đo mới sẽ hỏi lại AI. Bạn có thể duyệt và chỉnh sửa câu hỏi trước khi chạy.' : 'Báo cáo gồm điểm GEO, D1–D6, đối thủ, kế hoạch hành động. Hệ thống ưu tiên dùng lại kết quả gần đây; nút Đo lại AI sẽ đo mới.'}
               </div>
               <div className="flex items-center justify-end gap-2">
                 <button type="button" onClick={onClose} className="ui-btn-secondary px-4 py-2.5">

@@ -1,3 +1,4 @@
+import { identityLabels, groupLabels } from '../lib/person';
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, ExternalLink, RefreshCw } from 'lucide-react';
 import {
@@ -220,7 +221,7 @@ export function EvidenceQATab({
                       {q && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>{CATEGORY_LABELS[q.category]}</span>
+                          <span>{q.person_group ? groupLabels[q.person_group] : CATEGORY_LABELS[q.category]}</span>
                         </>
                       )}
                       {resp.analysis && (
@@ -231,6 +232,7 @@ export function EvidenceQATab({
                           </span>
                         </>
                       )}
+                      {resp.analysis?.person && <span className="ui-pill bg-teal-light text-ink">{identityLabels[resp.analysis.person.identity]}</span>}
                       {resp.analysis?.reviewed && (
                         <span className="ui-pill bg-success/10 text-success">Đã chấm QA</span>
                       )}

@@ -117,7 +117,7 @@ function AuditRow({
                 : '—'}
             </div>
             <div className="text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-ink">
-              KHÁM PHÁ
+              {audit.person_key?'PERSONAL GEO':'KHÁM PHÁ'}
             </div>
           </div>
         </div>
@@ -248,7 +248,7 @@ export function Sidebar({
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-[13px] font-semibold text-ink">{brand.name}</div>
                               <div className="mt-0.5 truncate text-[11px] text-muted-ink">
-                                {brand.websiteUrl.replace(/^https?:\/\//, '')}
+                                {brand.latest.person_key ? 'Nhân hiệu · '+brand.latest.config.person_profile?.role : brand.websiteUrl.replace(/^https?:\/\//, '')}
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <span className="ui-pill bg-surface text-slate-ink">
@@ -262,7 +262,7 @@ export function Sidebar({
                                 {brand.latestScore !== null ? brand.latestScore.toFixed(1) : '—'}
                               </div>
                               <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-ink">
-                                KHÁM PHÁ
+                                {brand.latest.person_key?'PERSONAL GEO':'KHÁM PHÁ'}
                               </div>
                               <span className={`ui-pill mt-1.5 ${deltaTone(brand.delta)}`}>
                                 {deltaLabel(brand.delta)}
