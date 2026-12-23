@@ -15,8 +15,6 @@ export const requiredFields = {
   role: 'Phân biệt người trùng tên',
   industry: 'Cung cấp ngữ cảnh nghề nghiệp',
   specialties: 'Đo từng chủ đề. Đặt chủ đề ưu tiên trước, phân cách bằng dấu phẩy',
-  market: 'Giới hạn phạm vi hoạt động',
-  positioning: 'Đối chiếu cách AI mô tả bạn',
 };
 export function missingFields(f: ProfileFields) {
   return (Object.keys(requiredFields) as (keyof typeof requiredFields)[]).filter(

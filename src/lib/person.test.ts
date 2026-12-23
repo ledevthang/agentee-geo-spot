@@ -798,3 +798,53 @@ test('Profile-first GEO shares brand classification, scoring, competitor metrics
     buildActionPlanMarkdown({ config: brand, scores: reference }, plan),
   );
 });
+
+import { PersonReview } from '../components/PersonReview';
+test('Personal profiles can be confirmed and run without market or positioning', async () => {
+  const config = await updateFields(
+    { ...contextual, person_version: 3 },
+    { market: '  ', positioning: '' },
+  );
+  const audit = {
+    config,
+    status: 'awaiting_profile',
+    responses: [],
+    questions: [],
+  } as unknown as AuditRun;
+  const html = renderToStaticMarkup(
+    createElement(PersonReview, {
+      audit,
+      busy: false,
+      submit: () => {},
+      run: () => {},
+      renderQuestions: () => null,
+    }),
+  );
+  for (const field of ['Thị trường', 'Định vị mong muốn']) {
+    const label = html
+      .split('<label')
+      .find((part) => part.includes(field))
+      ?.split('</label>')[0];
+    assert.ok(label && label.includes('Tùy chọn'));
+    assert.ok(!label.includes('required'));
+  }
+  assert.match(html, /Đã đủ thông tin bắt buộc/);
+  assert.doesNotMatch(html, /disabled/);
+  assert.throws(() => requireProfile(config));
+  config.person_profile!.confirmed = true;
+  requireProfile(config);
+  assert.equal(config.market, '');
+  assert.equal(config.person_profile!.positioning, '');
+  const qs = await generateBrandSet(config, [], undefined, async () => [
+    {
+      id: 'test',
+      category: 'brand',
+      max_level: 'evaluated',
+      text: 'Lưu Long là ai?',
+      approved: true,
+      has_brand_name: true,
+    },
+  ]);
+  requireRunnable(config, [qs[0]]);
+  assert.throws(() => requireProfile({ ...config, industry: '' }));
+});
