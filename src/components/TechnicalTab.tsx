@@ -41,7 +41,7 @@ export function TechnicalTab({ audit, onRecrawl, busyAction }: TechnicalTabProps
         <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-ink">
           Chạy crawl website để chấm điểm D1–D6 và xem bằng chứng.
         </p>
-        <button type="button" onClick={onRecrawl} disabled={busyAction !== null} className="ui-btn-primary mt-5">
+        <button type="button" onClick={onRecrawl} disabled={busyAction !== null || (audit.config.person_version===3 && (!audit.config.person_profile?.confirmed || audit.status==='crawling'))} className="ui-btn-primary mt-5">
           <RefreshCw className="h-4 w-4" />
           <span>Chạy Crawl kỹ thuật</span>
         </button>

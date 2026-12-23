@@ -1,4 +1,6 @@
-import { personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
+import {requireProfile,requireRunnable} from '../src/lib/personV2.ts';
+import {generateBrandSet,generatePersonQuestions} from './personQuestions.ts';
+import { usesPersonalReport, personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
 import { inspectPersonSite, preparePerson, updateFields } from './person.ts';
 import { hasDataForSeoCredentials } from './dataForSeo.ts';
 import fs from 'node:fs';
@@ -303,11 +305,12 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
   if (!run) return;
 
   try {
-    if (run.config.entity_type === 'person') {
+    const confirmedBrand = run.config.person_version===3 && run.config.person_profile?.confirmed;
+    if (run.config.entity_type === 'person' && !confirmedBrand) {
       const urls = [...new Set([run.config.website_url,...(run.config.person_profile?.profiles ?? [])].filter(Boolean))];
       auditStore.update(auditId,r=>{
         r.status='crawling';
-        r.progress_message='Đang đối chiếu hồ sơ công khai và chuẩn bị câu hỏi nhân hiệu…';
+        r.progress_message='Đang đối chiếu hồ sơ công khai…';
         r.error_message=undefined;
       });
       const {config,sites}=copiedQuestions || !run.config.website_url ?
@@ -316,6 +319,12 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
       auditStore.update(auditId,r=>{
         r.config=config;
         r.person_sites=sites;
+        if(config.person_version && !copiedQuestions){
+          r.questions=[];
+          r.status='awaiting_profile';
+          r.progress_message='Hoàn thiện và xác nhận đúng người trước khi tạo câu hỏi.';
+          return;
+        }
         r.questions=copiedQuestions ?? personQuestions(r.config);
         r.status='awaiting_approval';
         r.progress_message='Đã tạo bộ câu hỏi nhân hiệu. Vui lòng rà soát trước khi chạy.';
@@ -366,6 +375,19 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
       r.status = 'questions_ready';
       r.progress_message = `Hoàn tất crawl ${technical.pages_crawled} trang (${technical.total_score}/100). Đang nhận diện thương hiệu & thị trường...`;
     });
+
+    if(confirmedBrand){
+      // The confirmed person takes the place of automatic company detection.
+      requireProfile(run.config);
+      auditStore.update(auditId,r=>{r.progress_message='Đã chấm điểm kỹ thuật. Đang chuẩn bị câu hỏi theo hồ sơ đã xác nhận…';});
+      const questions=copiedQuestions??await generateBrandSet(run.config,[],undefined,undefined,technical);
+      auditStore.update(auditId,r=>{
+        r.questions=questions;
+        r.status='awaiting_approval';
+        r.progress_message='Đã chuẩn bị '+questions.length+' câu hỏi. Vui lòng rà soát trước khi chạy.';
+      });
+      return;
+    }
 
     const fallbackIdentity = buildFallbackSiteIdentity({
       websiteUrl: run.config.website_url,
@@ -562,7 +584,8 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
-  if (run.config.entity_type==='person') throw new Error('Nhân hiệu không dùng điểm kỹ thuật website.');
+  if(run.config.person_version===3)requireProfile(run.config);
+  if (usesPersonalReport(run.config)) throw new Error('Nhân hiệu không dùng điểm kỹ thuật website.');
   const technical = await crawlAndAuditWebsite({
     websiteUrl: run.config.website_url,
     scopeToPreview: run.source === 'sitemate',
@@ -646,10 +669,53 @@ export async function recrawlTechnicalAndResynthesize(auditId: string): Promise<
   return updated;
 }
 
+export async function updatePersonV2(run:AuditRun,action:'draft'|'confirm'|'generate',fields?:unknown,id?:string){
+  if(!run.config.person_version || run.responses.length || (run.status!=='awaiting_profile' && run.status!=='awaiting_approval'))
+    throw new Error('Chỉ sửa hồ sơ và câu hỏi trước khi đo.');
+  const revision=run.updated_at;
+  const config=action==='generate'?structuredClone(run.config):await updateFields(run.config,fields);
+  if(!id)config.person_questions='brand';
+  if(action==='confirm'){
+    config.person_profile!.confirmed=true;
+  }
+  if(action!=='draft')requireProfile(config);
+  if(action==='confirm'||(action==='generate'&&!id&&config.person_version===2)){
+    config.person_version=3;
+    const updated=auditStore.update(run.id,r=>{
+      if(r.updated_at!==revision)throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
+      r.config=config;
+      r.questions=[];
+      r.technical=undefined;
+      r.person_sites=undefined;
+    });
+    if(!updated)throw new Error('Phiên không còn tồn tại.');
+    void executeCrawlAndQuestionsPipeline(updated.id);
+    return updated;
+  }
+  const questions=action==='draft'?[]:config.person_questions
+    ?await generateBrandSet(config,run.questions,id,undefined,run.technical)
+    :await generatePersonQuestions(config,run.questions,id);
+  const updated=auditStore.update(run.id,r=>{
+    if(r.updated_at!==revision)throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
+    r.config=config;
+    if(action==='draft'&&config.person_version===3)r.technical=undefined;
+    r.questions=questions;
+    r.status=action==='draft'?'awaiting_profile':'awaiting_approval';
+    const errors=questions.filter(q=>q.validation_flags?.length).length;
+    r.progress_message=action==='draft'?'Đã lưu nháp hồ sơ.':errors?'Cần xử lý '+errors+' câu hỏi.':'Rà soát các câu hỏi trước khi đo.';
+  });
+  if(!updated)throw new Error('Phiên không còn tồn tại.');
+  return updated;
+}
+
 export async function executeRegenerateQuestions(auditId: string, fields?:unknown): Promise<AuditQuestion[]> {
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
+  if(run.config.person_version){
+    if(fields!==undefined)throw new Error('Hãy xác nhận hồ sơ trước.');
+    return (await updatePersonV2(run,'generate')).questions;
+  }
   if(fields!==undefined){
     const editable=(r:AuditRun)=>r.config.entity_type==='person'&&r.status==='awaiting_approval'&&!r.responses.length;
     if(!editable(run))throw new Error('Chỉ chỉnh hồ sơ trước khi đo AI.');
@@ -776,6 +842,9 @@ export async function executeCollectAnalyzeAndReportPipeline(
   const run = auditStore.get(auditId);
   if (!run) return;
 
+  if(run.config.person_version){
+    try { requireRunnable(run.config,run.questions); } catch { return; }
+  }
   const resolvedLevel = inferAuditLevel(run.config);
   if (run.config.audit_level !== resolvedLevel) {
     auditStore.update(auditId, (r) => {
@@ -803,7 +872,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
   );
   const retryRuns = Math.max(0, run.config.retry_runs ?? levelConfig.retry_runs);
   const collectionEntity = {
-    person: run.config.entity_type === "person",
+    person: usesPersonalReport(run.config),
     brandName: run.config.brand_name,
     brandAliases: run.config.brand_aliases,
     websiteUrl: run.config.website_url,
@@ -924,7 +993,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
         const { buildDeterministicFallbackAnalysis } = await import('./aiHelpers.ts');
         collectedResponses[respIdx] = {
           ...resp,
-          analysis: buildDeterministicFallbackAnalysis({
+          analysis: buildDeterministicFallbackAnalysis({questionText:q.text,
             responseRecord: resp,
             config: run.config,
           }),
@@ -1028,7 +1097,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
           const { buildDeterministicFallbackAnalysis } = await import('./aiHelpers.ts');
           collectedResponses[respIdx] = {
             ...resp,
-            analysis: buildDeterministicFallbackAnalysis({
+            analysis: buildDeterministicFallbackAnalysis({questionText:q.text,
               responseRecord: resp,
               config: run.config,
             }),
@@ -1055,7 +1124,7 @@ export async function executeCollectAnalyzeAndReportPipeline(
     auditStore.update(auditId, (r) => {
       r.status = 'scoring';
       r.responses = collectedResponses;
-      r.progress_message = r.config.entity_type==='person' ? 'Đang tính điểm nhân hiệu…' : 'Đang tính điểm GEO Technical, Visibility và Bảng đối thủ...';
+      r.progress_message = usesPersonalReport(r.config) ? 'Đang tính điểm nhân hiệu…' : 'Đang tính điểm GEO Technical, Visibility và Bảng đối thủ...';
     });
 
     const latestRun = auditStore.get(auditId)!;
@@ -1242,6 +1311,7 @@ export async function executeReanalyzeOnly(auditId: string): Promise<AuditRun | 
   const run = auditStore.get(auditId);
   if (!run) return undefined;
 
+  if(run.config.person_version && !run.responses.length)throw new Error('Chưa có phản hồi để phân loại.');
   const qMap = new Map(run.questions.map((q) => [q.id, q]));
   const updatedResponses: AIResponseRecord[] = [...run.responses];
   const successIndices = updatedResponses

@@ -51,3 +51,9 @@
 - All new user-supplied URLs must go through `server/urlSecurity.ts`.
 - `npm start` requires `server.js`; run `npm run build` first (Docker does this automatically).
 - Production Node is **24**; the Gemini SDK requires Node >=22.
+
+## Personal audits V2
+
+New person audits use config.person_version = 2. Unversioned person audits retain V1 scoring and reports. The store pauses at awaiting_profile. PersonReview.tsx handles drafts, confirmation and review. src/lib/personV2.ts defines the intent slots and validation shared with server/personQuestions.ts. src/lib/person.ts weights identity and expertise including positioning equally. New and fully regenerated sets use person_questions = brand and the original five-category questionMix. V2 reports score only named questions and have no action plan. Repeated audits keep the original questions and standard.
+
+New personal audits use person_version = 3. The confirmed profile replaces company identity detection. The technical crawler, QuestionsTab, scoring, competitor analysis, synthesis and PDF all use the brand workflow. Brand and comparison questions require confirmed disambiguating context. Reports from earlier standards stay separate.

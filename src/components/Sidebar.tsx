@@ -21,6 +21,7 @@ const STATUS_TEXT: Record<AuditStatus, string> = {
   created: 'Khởi tạo',
   crawling: 'Đang crawl',
   questions_ready: 'Sinh câu hỏi',
+  awaiting_profile: 'Chờ xác nhận hồ sơ',
   awaiting_approval: 'Chờ duyệt',
   collecting: 'Đang hỏi AI',
   analyzing: 'Đang phân tích',
@@ -115,7 +116,7 @@ function AuditRow({
               {audit.geo_total?.toFixed(1) ?? '—'}
             </div>
             <div className="text-[9px] font-semibold uppercase tracking-[0.1em] text-muted-ink">
-              {audit.person_key?'PERSONAL GEO':'GEO TỔNG'}
+              {audit.person_key&&audit.config.person_version!==3?'PERSONAL GEO':'GEO TỔNG'}
             </div>
           </div>
         </div>
@@ -260,7 +261,7 @@ export function Sidebar({
                                 {brand.latestScore !== null ? brand.latestScore.toFixed(1) : '—'}
                               </div>
                               <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-ink">
-                                {brand.latest.person_key?'PERSONAL GEO':'GEO TỔNG'}
+                                {brand.latest.person_key&&brand.latest.config.person_version!==3?'PERSONAL GEO':'GEO TỔNG'}
                               </div>
                               <span className={`ui-pill mt-1.5 ${deltaTone(brand.delta)}`}>
                                 {deltaLabel(brand.delta)}

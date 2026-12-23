@@ -127,8 +127,10 @@ function requireAudit(req: express.Request, res: express.Response): AuditRun | n
   return run;
 }
 
+import { updatePersonV2 } from './server/store.ts';
+import {requireRunnable,reviewSet} from './src/lib/personV2.ts';
 import { parseProfile } from './server/person.ts';
-import { groupFor, personScope } from './src/lib/person.ts';
+import { groupFor, personScope,usesPersonalReport } from './src/lib/person.ts';
 
 type AuditInput = Partial<AuditRunConfig> & { blueprint?: ReportBlueprint };
 type AuditAttribution = Pick<AuditRun, 'source' | 'created_by_member_id'> & { id?: string };
@@ -174,16 +176,18 @@ async function createAudit(body: AuditInput, orgId: string, attribution?: AuditA
 
   const config: AuditRunConfig = {
     entity_type: person ? 'person' : 'business',
+    person_version: person ? 3 : undefined,
+    person_questions:person?'brand':undefined,
     person_profile: profile,
     website_url: validatedUrl.origin + (validatedUrl.pathname === '/' ? '' : validatedUrl.pathname) + (person ? validatedUrl.search : ''),
     brand_name: brandName,
     brand_aliases: Array.isArray(body.brand_aliases)
       ? body.brand_aliases.map((s) => String(s).trim()).filter(Boolean)
       : [],
-    brand_domains: !person && Array.isArray(body.brand_domains)
+    brand_domains: Array.isArray(body.brand_domains)
       ? body.brand_domains.map((s) => String(s).trim()).filter(Boolean)
       : [],
-    owned_products: !person && Array.isArray(body.owned_products)
+    owned_products: Array.isArray(body.owned_products)
       ? body.owned_products.map((s) => String(s).trim()).filter(Boolean)
       : [],
     competitors: Array.isArray(body.competitors)
@@ -729,19 +733,21 @@ async function startServer() {
       created_at: r.created_at,
       updated_at: r.updated_at,
       technical_score: r.technical?.total_score ?? null,
-      geo_total: r.config.entity_type === "person" ? r.scores?.personal?.total ?? null : r.scores?.geo_total ?? null,
+      geo_total: usesPersonalReport(r.config) ? r.scores?.personal?.total ?? null : r.scores?.geo_total ?? null,
       personal: r.scores?.personal,
-      person_key: r.config.entity_type==='person' ? 'person-'+createHash('sha256').update(JSON.stringify([
+      person_key: r.config.entity_type==='person' ? (r.config.person_version===3?'person-geo-':'person-')+createHash('sha256').update(JSON.stringify([
         r.config.brand_name,r.config.person_profile?.organization,r.config.market,r.config.person_profile?.profiles?.[0] || r.config.website_url || r.config.person_profile?.role
       ]).toLowerCase()).digest('hex').slice(0,24) : undefined,
       comparison_key: r.config.entity_type==='person' ? createHash('sha256').update(JSON.stringify([
+        ...(r.config.person_questions ? ['brand',r.config.person_profile?.project,r.config.website_url]:[]),
+        ...(r.config.person_version ? [r.config.person_version,r.config.person_profile?.specialties,r.config.person_profile?.positioning]:[]),
         r.config.repeat_count,r.config.industry,r.config.person_profile?.role,r.config.brand_aliases,[...r.config.platforms].sort(),
-        r.questions.filter(q=>q.approved && !q.validation_flags?.length).map(q=>[q.text,q.person_group]),
+        r.questions.filter(q=>q.approved && !q.validation_flags?.length).map(q=>r.config.person_questions?[q.text,q.category]:r.config.person_version?[q.text,q.person_group,q.topic,q.positioning_probe]:[q.text,q.person_group]),
       ])).digest('hex') : undefined,
       visibility_score: r.scores?.visibility_score ?? null,
       branded_score: r.scores?.branded_score ?? null,
       unbranded_score: r.scores?.unbranded_score ?? null,
-      discovery_score: r.config.entity_type === "person" ? null : r.scores?.discovery_score ?? null,
+      discovery_score: usesPersonalReport(r.config) ? null : r.scores?.discovery_score ?? null,
       brand_defense_score: r.scores?.brand_defense_score ?? null,
       last_measured_at: (() => {
         const successful = r.responses.filter((response) => response.status === 'success');
@@ -820,6 +826,9 @@ async function startServer() {
   app.post('/api/audits/:id/crawl', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
+    if(run.config.person_version && (run.responses.length || run.status!=='failed')){
+      res.status(400).json({error:'Không thể thay thế hồ sơ của phiên này.'});return;
+    }
     void executeCrawlAndQuestionsPipeline(run.id);
     res.status(202).json({ ok: true, audit: auditStore.get(run.id) });
   });
@@ -850,6 +859,24 @@ async function startServer() {
     }
   });
 
+  app.post('/api/audits/:id/person-profile/:action',async(req,res)=>{
+    const run=requireAudit(req,res);
+    if(!run)return;
+    try{
+      const action=req.params.action;
+      if(action!=='draft' && action!=='confirm')throw new Error('Thao tác không hợp lệ.');
+      res.json({audit:await updatePersonV2(run,action,req.body?.person_fields)});
+    }catch(err){res.status(400).json({error:(err as Error).message});}
+  });
+
+  app.post('/api/audits/:id/questions/:qid/regenerate',async(req,res)=>{
+    const run=requireAudit(req,res);
+    if(!run)return;
+    try{
+      res.json({audit:await updatePersonV2(run,'generate',undefined,req.params.qid)});
+    }catch(err){res.status(400).json({error:(err as Error).message});}
+  });
+
   app.post('/api/audits/:id/questions/generate', async (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
@@ -872,6 +899,18 @@ async function startServer() {
       return;
     }
 
+    if(run.config.person_version){
+      try{
+        if(run.status!=='awaiting_approval'||run.responses.length)throw new Error('Chỉ sửa câu hỏi trước khi đo.');
+        const questions=reviewSet(run.config,run.questions,incoming);
+        const audit=auditStore.update(run.id,r=>{
+          r.questions=questions;
+          r.progress_message='Đã lưu bộ câu hỏi.';
+        });
+        res.json({audit});
+      }catch(err){res.status(400).json({error:(err as Error).message});}
+      return;
+    }
     const sanitized: AuditQuestion[] = incoming
       .filter((q) => q && typeof q.text === 'string' && q.text.trim().length > 0)
       .map((q, idx) => {
@@ -958,6 +997,9 @@ async function startServer() {
   app.post('/api/audits/:id/person-repeat', async (req,res)=>{
     const run = requireAudit(req,res);
     if(!run) return;
+    if(run.config.person_version){
+      try{requireRunnable(run.config,run.questions);}catch(err){res.status(400).json({error:(err as Error).message});return;}
+    }
     if(run.config.entity_type!=='person' || !run.questions.length) {
       res.status(400).json({error:'Không có bộ câu hỏi nhân hiệu.'});
       return;
@@ -972,13 +1014,14 @@ async function startServer() {
   app.post('/api/audits/:id/run', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
+    try{requireRunnable(run.config,run.questions);}catch(err){res.status(400).json({error:(err as Error).message});return;}
     const approvedCount = run.questions.filter((q) => q.approved).length;
     if (approvedCount === 0) {
       res.status(400).json({ error: 'Vui lòng duyệt ít nhất 1 câu hỏi trước khi chạy.' });
       return;
     }
     void executeCollectAnalyzeAndReportPipeline(run.id, {
-      fresh: Boolean(req.body?.fresh) || (run.config.entity_type==='person' && !req.body?.resume),
+      fresh: Boolean(req.body?.fresh) || (usesPersonalReport(run.config) && !req.body?.resume),
       resume: Boolean(req.body?.resume),
     });
     res.status(202).json({

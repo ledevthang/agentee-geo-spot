@@ -1,3 +1,4 @@
+import {personalCategories} from '../lib/personV2';
 import { identityLabels, groupLabels } from '../lib/person';
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, ExternalLink, RefreshCw } from 'lucide-react';
@@ -102,6 +103,7 @@ export function EvidenceQATab({
     }));
   };
 
+  const v2=audit.config.person_version===2;
   const qa = audit.scores?.qa_agreement;
 
   return (
@@ -123,12 +125,12 @@ export function EvidenceQATab({
             <span className="ui-pill bg-rose-light text-[#600000]">
               Khớp nhắc tới {qa?.brand_mentioned_agreement !== null && qa?.brand_mentioned_agreement !== undefined ? `${qa.brand_mentioned_agreement}%` : '—'}
             </span>
-            <span className="ui-pill bg-yellow-light text-[#746019]">
+            {!v2&&<><span className="ui-pill bg-yellow-light text-[#746019]">
               Khớp Top 3 {qa?.is_top3_agreement !== null && qa?.is_top3_agreement !== undefined ? `${qa.is_top3_agreement}%` : '—'}
             </span>
             <span className="ui-pill bg-teal-light text-brand-dark">
               Khớp mức hiển thị {qa?.visibility_level_agreement !== null && qa?.visibility_level_agreement !== undefined ? `${qa.visibility_level_agreement}%` : '—'}
-            </span>
+            </span></>}
           </div>
         </div>
 
@@ -221,7 +223,7 @@ export function EvidenceQATab({
                       {q && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span>{q.person_group ? groupLabels[q.person_group] : CATEGORY_LABELS[q.category]}</span>
+                          <span>{v2&&audit.config.person_questions?personalCategories[q.category]:q.person_group ? groupLabels[q.person_group] : CATEGORY_LABELS[q.category]}</span>
                         </>
                       )}
                       {resp.analysis && (
@@ -245,7 +247,7 @@ export function EvidenceQATab({
                   <div className="flex items-center gap-3 shrink-0">
                     {resp.status !== 'success' ? (
                       <span className="ui-pill bg-coral-light text-[#600000]">Lượt thiếu</span>
-                    ) : (
+                    ) : v2 ? null : (
                       <span
                         className={`ui-pill ${
                           effectiveLevel === 'recommended'
@@ -361,7 +363,13 @@ export function EvidenceQATab({
                                 <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-ink">
                                   Kết quả phân loại tự động (LLM + Code)
                                 </div>
-                                <div className="grid grid-cols-2 gap-2 text-xs">
+                                {v2?<div className="space-y-2 text-sm">
+                                  <strong>{q?.purpose}</strong>
+                                  {audit.config.person_questions&&q&&!q.has_brand_name&&<p>Câu ẩn danh · Chỉ dùng để đối chiếu</p>}
+                                  {audit.config.person_questions&&q?.has_brand_name&&<p>{resp.analysis.person?.positioning_quote||resp.analysis.person?.expertise_quote||resp.analysis.person?.topics.join(', ')||'Chưa đủ căn cứ về chuyên môn và định vị'}</p>}
+                                  <p>Dữ kiện trong câu hỏi · {q?.supplied_facts?.join(', ')}</p>
+                                  {q?.person_group==='expertise'&&<p>{q.positioning_probe?'Định vị':q.topic} · {(q.positioning_probe?resp.analysis.person?.positioning_quote:resp.analysis.person?.expertise_quote)||'Chưa đủ căn cứ'}</p>}
+                                </div>:<><div className="grid grid-cols-2 gap-2 text-xs">
                                   <div>
                                     <span className="text-muted-ink">Nhắc tới:</span>{' '}
                                     <strong className="text-ink">{resp.analysis.brand_mentioned ? 'Có' : 'Không'}</strong>
@@ -388,7 +396,7 @@ export function EvidenceQATab({
                                   </strong>{' '}
                                   · Sắc thái: <strong className="text-slate-700">{resp.analysis.sentiment ?? '—'}</strong>{' '}
                                   · Độ mạnh gợi ý: <strong className="text-slate-700">{resp.analysis.recommendation_strength ?? 0}/3</strong>
-                                </div>
+                                </div></>}
 
                                 {(resp.analysis.evidence_quote_vi || resp.analysis.evidence_quote) && (
                                   <div className="border-t border-hairline pt-2 text-xs leading-relaxed text-slate-ink">
@@ -403,7 +411,7 @@ export function EvidenceQATab({
                                   </div>
                                 )}
 
-                                {resp.analysis.providers_listed.length > 0 && (
+                                {!v2 && resp.analysis.providers_listed.length > 0 && (
                                   <div className="border-t border-hairline pt-2 text-xs leading-relaxed text-slate-ink">
                                     <span className="font-semibold text-ink">Đơn vị được liệt kê: </span>
                                     {resp.analysis.providers_listed
@@ -436,10 +444,10 @@ export function EvidenceQATab({
                                       }
                                       className="h-4 w-4 accent-[#1c1c1e]"
                                     />
-                                    <span>Nhắc tới thương hiệu</span>
+                                    <span>{v2?'Nhận diện đúng người':'Nhắc tới thương hiệu'}</span>
                                   </label>
 
-                                  <label className="flex items-center gap-2 text-slate-ink">
+                                  {!v2&&<label className="flex items-center gap-2 text-slate-ink">
                                     <input
                                       type="checkbox"
                                       checked={draft.is_top3}
@@ -449,10 +457,10 @@ export function EvidenceQATab({
                                       className="h-4 w-4 accent-[#1c1c1e]"
                                     />
                                     <span>Nằm trong Top 3</span>
-                                  </label>
+                                  </label>}
                                 </div>
 
-                                <div>
+                                {!v2&&<div>
                                   <label
                                     htmlFor={`qa-level-${resp.id}`}
                                     className="block text-[11px] font-semibold text-muted-ink"
@@ -475,7 +483,7 @@ export function EvidenceQATab({
                                       </option>
                                     ))}
                                   </select>
-                                </div>
+                                </div>}
 
                                 <button
                                   type="button"

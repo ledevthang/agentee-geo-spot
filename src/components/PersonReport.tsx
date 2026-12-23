@@ -1,5 +1,6 @@
 import type { AuditRun } from '../types/audit';
-import { identityLabels } from '../lib/person';
+import { missingFields, requiredFields } from '../lib/personV2';
+import { identityLabels, profileFields } from '../lib/person';
 export function PersonDetails({ audit, report = false }: { audit: AuditRun; report?: boolean }) {
   const c = audit.config,
     p = c.person_profile!,
@@ -9,7 +10,13 @@ export function PersonDetails({ audit, report = false }: { audit: AuditRun; repo
       r.run_index <= c.repeat_count &&
       r.status === 'success' &&
       r.analysis?.person &&
-      audit.questions.some((q) => q.id === r.question_id && q.approved && !q.validation_flags?.length),
+      audit.questions.some(
+        (q) =>
+          q.id === r.question_id &&
+          (!c.person_questions || q.has_brand_name) &&
+          q.approved &&
+          !q.validation_flags?.length,
+      ),
   );
   const sources = new Map(
     rows.flatMap((r) => r.analysis!.person!.sources.map((s) => [s.url, s.kind] as const)),
@@ -27,10 +34,24 @@ export function PersonDetails({ audit, report = false }: { audit: AuditRun; repo
         , chưa xác minh.
         {c.brand_aliases.length > 0 && ' Tên khác · ' + c.brand_aliases.join(', ')}
       </p>
+      {c.person_version && (
+        <p>
+          Nhân hiệu V2 · Hồ sơ bắt buộc{' '}
+          {Object.keys(requiredFields).length - missingFields(profileFields(c)).length}/
+          {Object.keys(requiredFields).length} · {p.confirmed ? 'Đã xác nhận' : 'Chưa xác nhận'} · Không
+          cộng vào điểm AI
+        </p>
+      )}
       <div className={report ? 'space-y-5' : 'grid gap-4 lg:grid-cols-2'}>
         {score && (
           <section className="ui-feature-card space-y-4">
             <h2 className="font-display text-lg font-semibold tracking-tight">Hiện diện trên AI</h2>
+            {c.person_questions && (
+              <p>
+                Điểm dựa trên câu trực tiếp và so sánh có nêu danh tính. Ba nhóm ẩn danh chỉ dùng để đối
+                chiếu trong tab Bằng chứng.
+              </p>
+            )}
             {score.metrics.map((m) => (
               <div data-pdf-keep key={m.label}>
                 <div className="flex justify-between gap-2">
@@ -72,6 +93,18 @@ export function PersonDetails({ audit, report = false }: { audit: AuditRun; repo
               <span>{t.count ? t.count + ' phản hồi gắn với cá nhân' : 'Chưa thấy liên kết'}</span>
             </div>
           ))}
+          {c.person_version &&
+            rows
+              .filter(
+                (r) => r.analysis?.person?.positioning_quote || r.analysis?.person?.expertise_quote,
+              )
+              .slice(0, 6)
+              .map((r) => (
+                <p data-pdf-keep key={r.id}>
+                  {r.platform} · “
+                  {r.analysis!.person!.positioning_quote || r.analysis!.person!.expertise_quote}”
+                </p>
+              ))}
           {score && score.peers.length > 0 && (
             <>
               <h3 className="font-semibold">Lượt xuất hiện trong câu không nêu tên</h3>

@@ -9,6 +9,11 @@ import type {
   ResponseAnalysis,
 } from '../types/audit';
 
+// Keep stored personal reports on their original scoring and presentation.
+export function usesPersonalReport(config?: Pick<AuditRunConfig, 'entity_type' | 'person_version'>) {
+  return config?.entity_type === 'person' && config.person_version !== 3;
+}
+
 export const groupLabels = {
   identity: 'Nhận diện',
   expertise: 'Chuyên môn',
@@ -40,9 +45,11 @@ export const profileLabels = {
   name: 'Họ và tên',
   role: 'Chức danh',
   industry: 'Chuyên môn',
+  specialties: 'Chuyên môn cụ thể',
   market: 'Thị trường',
   aliases: 'Nghệ danh, tên khác',
-  organization: 'Tổ chức',
+  organization: 'Công ty, tổ chức',
+  project: 'Dự án công khai',
   audience: 'Khách hàng mục tiêu',
   positioning: 'Định vị mong muốn',
   profiles: 'URL hồ sơ công khai',
@@ -56,10 +63,12 @@ export function profileFields(
   const p = c.person_profile;
   return {
     name: p?.missing?.includes('name') ? '' : c.brand_name,
+    ...(p?.specialties ? { specialties: p.specialties } : {}),
     role: p?.role,
     industry: c.industry,
     market: c.market,
     aliases: c.brand_aliases?.join(', '),
+    ...(p?.project ? { project: p.project } : {}),
     organization: p?.organization,
     audience: p?.audience,
     positioning: p?.positioning,
@@ -70,7 +79,7 @@ export function profileFields(
 export function topics(c: AuditRunConfig) {
   return [
     ...new Set(
-      c.industry
+      (c.person_version ? c.person_profile?.specialties || c.industry : c.industry)
         .split(/[,;\n]/)
         .map((s) => s.trim())
         .filter((s) => normalize(s)),
@@ -82,6 +91,7 @@ export function personScope(c: AuditRunConfig, text: string, category: QuestionC
   const hasBrandName = [c.brand_name, ...c.brand_aliases].some((n) => contains(text, n));
   const hints = [
     c.person_profile?.organization,
+    c.person_profile?.project,
     c.website_url
       .split('://')[1]
       ?.split('/')[0]
@@ -107,6 +117,7 @@ export function groupFor(category: QuestionCategory, group?: PersonGroup): Perso
   return category === 'buying_advice' ? 'recommendation' : 'discovery';
 }
 export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
+  if (c.person_version) throw new Error('V2 yêu cầu xác nhận hồ sơ và sinh câu hỏi bằng AI.');
   const name = c.person_profile?.missing?.includes('name')
       ? 'người đứng sau website ' + c.website_url
       : c.brand_name,
@@ -207,6 +218,9 @@ export function personQuestions(c: AuditRunConfig): AuditQuestion[] {
 }
 
 export interface PersonJudgment {
+  positioning_quote?: string;
+  expertise_quote?: string;
+  subject?: string;
   identity?: string;
   source_urls?: string[];
   organization_urls?: string[];
@@ -224,6 +238,7 @@ export function personAnalysis(
   r: AIResponseRecord,
   a: ResponseAnalysis,
   judgment?: PersonJudgment,
+  question = '',
 ): ResponseAnalysis {
   const p = c.person_profile!;
   // A person's name can also be part of the registered organization name.
@@ -253,8 +268,58 @@ export function personAnalysis(
       );
     return contains(context, t);
   });
-  const corroborated =
-    contains(context, p.role) || contains(context, p.organization) || matchedTopics.length > 0;
+  // Only count evidence beyond the supplied context.
+  const extra = (term?: string) => !!term && !contains(question, term) && contains(context, term);
+  const supported = (value?: string) => {
+    if (
+      !c.person_version ||
+      typeof value !== 'string' ||
+      !value.trim() ||
+      !r.raw_response.includes(value) ||
+      !context.includes(value)
+    )
+      return;
+    const given = new Set(normalize([question, c.brand_name, ...c.brand_aliases].join(' ')).split(' '));
+    if (
+      normalize(value)
+        .split(' ')
+        .filter((w) => !given.has(w)).length >= 2
+    )
+      return value;
+  };
+  const positioning =
+    supported(judgment?.positioning_quote) ||
+    (c.person_version && extra(p.positioning)
+      ? lines.find((line) => contains(line, p.positioning))
+      : undefined);
+  const expertise = supported(judgment?.expertise_quote);
+  const newTopics = matchedTopics.filter((t) => !contains(question, t));
+  if (
+    expertise &&
+    judgment?.subject &&
+    topics(c).includes(judgment.subject) &&
+    !newTopics.includes(judgment.subject)
+  )
+    newTopics.push(judgment.subject);
+  const relevant = (link: AIResponseRecord['citations'][number]) =>
+    named(link.title || '') ||
+    (Array.isArray(judgment?.source_urls) && judgment.source_urls.includes(link.url));
+  const corroborated = c.person_version
+    ? !!question &&
+      (extra(p.role) ||
+        extra(p.organization) ||
+        extra(c.industry) ||
+        !!newTopics.length ||
+        !!positioning ||
+        r.citations.some(
+          (link) =>
+            link.is_alive === true &&
+            /^https?:\/\//i.test(link.url) &&
+            !!canonical(link.url) &&
+            relevant(link) &&
+            !contains(question, canonical(link.url)),
+        ))
+    : contains(context, p.role) || contains(context, p.organization) || matchedTopics.length > 0;
   const unknown = c.person_profile?.missing?.includes('name');
   const identity: PersonEvidence['identity'] = unknown
     ? 'uncertain'
@@ -264,7 +329,10 @@ export function personAnalysis(
         ? 'conflict'
         : denied ||
             !corroborated ||
-            (!judgment && !contains(context, p.organization) && !contains(context, p.role)) ||
+            (!c.person_version &&
+              !judgment &&
+              !contains(context, p.organization) &&
+              !contains(context, p.role)) ||
             a.brand_mention_type === 'negative_absence' ||
             (judgment && judgment.identity !== 'match')
           ? 'uncertain'
@@ -276,7 +344,7 @@ export function personAnalysis(
       if (link.is_alive === false || !canonical(link.url) || !/^https?:\/\//i.test(link.url)) continue;
       const profile = p.profiles?.some((url) => canonical(url) === canonical(link.url));
       if (
-        !profile &&
+        (!profile || c.person_version) &&
         !named(link.title || '') &&
         !(Array.isArray(judgment?.source_urls) && judgment.source_urls.includes(link.url))
       )
@@ -298,7 +366,14 @@ export function personAnalysis(
           visibility_level: 'mentioned' as const,
         }
       : {}),
-    person: { identity, topics: match ? matchedTopics : [], sources },
+    person: {
+      identity,
+      topics: match ? (c.person_version ? newTopics : matchedTopics) : [],
+      sources,
+      ...(c.person_version && match
+        ? { positioning_quote: positioning, expertise_quote: expertise }
+        : {}),
+    },
     evidence_quote: quote.slice(0, 240),
     ...(!match
       ? {
@@ -315,6 +390,10 @@ export function personAnalysis(
   };
 }
 
+export const personV2Dimensions = [
+  ['Nhận diện có ngữ cảnh', 50, 'Đúng người, có thêm dữ kiện khớp hoặc nguồn liên quan kiểm tra được'],
+  ['Chuyên môn và định vị', 50, 'Có bằng chứng về chủ đề được hỏi hoặc định vị trong câu hỏi mở'],
+] as const;
 export const dimensions = [
   ['Khám phá tự nhiên', 30, 'Xuất hiện đúng người trong câu không nêu tên'],
   ['Nhận diện', 25, 'Khớp hồ sơ trong câu hỏi đích danh'],
@@ -327,7 +406,9 @@ export function personalScore(
   questions: AuditQuestion[],
   responses: AIResponseRecord[],
 ) {
-  const approved = questions.filter((q) => q.approved && !q.validation_flags?.length);
+  const approved = questions.filter(
+    (q) => (!c.person_questions || q.has_brand_name) && q.approved && !q.validation_flags?.length,
+  );
   const map = new Map(approved.map((q) => [q.id, q]));
   const samples = responses.filter(
     (r) =>
@@ -337,48 +418,68 @@ export function personalScore(
       map.has(r.question_id) &&
       r.run_index <= c.repeat_count,
   );
-  const metrics = dimensions.map(([label, weight, detail], i) => {
-    const groups: PersonGroup[][] = [
-      ['discovery', 'recommendation'],
-      ['identity'],
-      ['expertise'],
-      ['recommendation'],
-      ['evidence'],
-    ];
-    const relevant = approved.filter((q) => groups[i].includes(groupFor(q.category, q.person_group)));
-    const rows = samples.filter((r) => relevant.includes(map.get(r.question_id)!));
-    const assessable =
-      !c.person_profile?.missing?.includes('name') &&
-      !!(c.industry || c.person_profile?.role || c.person_profile?.organization) &&
-      (i !== 2 || topics(c).length > 0);
-    const hits = rows.filter((r) => {
-      const a = r.analysis!,
-        p = a.person!;
-      const review = a.reviewed ? a.human_label : undefined;
-      if (review && !review.brand_mentioned) return false;
-      return (
-        p.identity === 'match' &&
-        (i === 2
-          ? p.topics.length > 0
-          : i === 3
-            ? review
-              ? review.visibility_level === 'recommended'
-              : a.brand_mentioned && (a.recommendation_strength ?? 0) >= 2
-            : i === 4
-              ? p.sources.length > 0
-              : true)
+  const metrics = (c.person_version ? personV2Dimensions : dimensions).map(
+    ([label, weight, detail], i) => {
+      const groups: PersonGroup[][] = [
+        ['discovery', 'recommendation'],
+        ['identity'],
+        ['expertise'],
+        ['recommendation'],
+        ['evidence'],
+      ];
+      const relevant = approved.filter((q) =>
+        c.person_questions === 'brand'
+          ? q.has_brand_name && (q.category === 'brand' || q.category === 'comparison')
+          : c.person_version
+            ? q.person_group === (i === 0 ? 'identity' : 'expertise') &&
+              q.category === 'brand' &&
+              q.has_brand_name
+            : groups[i].includes(groupFor(q.category, q.person_group)),
       );
-    }).length;
-    return {
-      label,
-      weight,
-      detail,
-      hits,
-      count: rows.length,
-      expected: relevant.length * c.platforms.length * c.repeat_count,
-      value: assessable && rows.length ? Math.round((100 * hits) / rows.length) : null,
-    };
-  });
+      const rows = samples.filter((r) => relevant.includes(map.get(r.question_id)!));
+      const assessable =
+        !c.person_profile?.missing?.includes('name') &&
+        !!(c.industry || c.person_profile?.role || c.person_profile?.organization) &&
+        (i !== 2 || topics(c).length > 0);
+      const hits = rows.filter((r) => {
+        const a = r.analysis!,
+          p = a.person!;
+        const review = a.reviewed ? a.human_label : undefined;
+        if (review && !review.brand_mentioned) return false;
+        if (c.person_questions === 'brand')
+          return p.identity === 'match' && (i === 0 || !!p.positioning_quote || p.topics.length > 0);
+        if (c.person_version) {
+          const q = map.get(r.question_id)!;
+          return (
+            p.identity === 'match' &&
+            (i === 0 ||
+              (q.positioning_probe ? !!p.positioning_quote : !!q.topic && p.topics.includes(q.topic)))
+          );
+        }
+        return (
+          p.identity === 'match' &&
+          (i === 2
+            ? p.topics.length > 0
+            : i === 3
+              ? review
+                ? review.visibility_level === 'recommended'
+                : a.brand_mentioned && (a.recommendation_strength ?? 0) >= 2
+              : i === 4
+                ? p.sources.length > 0
+                : true)
+        );
+      }).length;
+      return {
+        label,
+        weight,
+        detail,
+        hits,
+        count: rows.length,
+        expected: relevant.length * c.platforms.length * c.repeat_count,
+        value: assessable && rows.length ? Math.round((100 * hits) / rows.length) : null,
+      };
+    },
+  );
   const total = metrics.every((m) => m.value != null)
     ? Math.round(metrics.reduce((sum, m) => sum + (m.weight * m.hits) / m.count, 0) * 10) / 10
     : null;
@@ -391,7 +492,7 @@ export function personalScore(
       name,
       count: samples.filter((r) => r.analysis!.person!.topics.includes(name)).length,
     })),
-    peers: c.competitors.map((name) => ({
+    peers: (c.person_version ? [] : c.competitors).map((name) => ({
       name,
       count: samples.filter(
         (r) => !map.get(r.question_id)!.has_brand_name && contains(r.raw_response, name),
@@ -403,6 +504,19 @@ export function personalScore(
 export type PersonalScore = ReturnType<typeof personalScore>;
 
 export function personalPlan(c: AuditRunConfig, score: PersonalScore): ReportSynthesis {
+  if (c.person_version) {
+    const findings = score.metrics.map(
+      (m) => m.label + ' · ' + m.hits + '/' + m.count + ' phản hồi đạt',
+    );
+    return {
+      executive_summary: findings.join(' · '),
+      top_findings: findings,
+      strengths: [],
+      weaknesses: [],
+      action_plan: [],
+      generated_at: new Date().toISOString(),
+    };
+  }
   const actions = [
     'Đăng bài hướng dẫn và tham gia diễn đàn chuyên môn' + (c.market ? ' tại ' + c.market : '') + '.',
     'Đồng bộ tên, chức danh ' +

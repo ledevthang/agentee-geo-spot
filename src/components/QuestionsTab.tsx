@@ -1,3 +1,4 @@
+import { reviewIssue,reviewSet } from '../lib/personV2';
 import {ProfileInputs} from './ProfileFields';
 import {profileLabels,profileFields,type ProfileFields} from '../lib/person';
 import { categoryFor, groupFor, groupLabels, personScope } from '../lib/person';
@@ -15,7 +16,9 @@ import type {
 
 interface QuestionsTabProps {
   audit: AuditRun;
-  onSaveQuestions: (questions: AuditQuestion[]) => Promise<void>;
+  onSaveQuestions: (questions: AuditQuestion[]) => Promise<boolean>;
+  onEditProfile?:()=>void;
+  onRegenerateOne?:(id:string)=>void;
   onRegenerate: (fields?:ProfileFields) => Promise<void>;
   onTranslateQuestions: () => Promise<void>;
   onRunCollection: () => Promise<void>;
@@ -33,6 +36,7 @@ const CATEGORIES: QuestionCategory[] = [
 export function QuestionsTab({
   audit,
   onSaveQuestions,
+  onEditProfile,onRegenerateOne,
   onRegenerate,
   onTranslateQuestions,
   onRunCollection,
@@ -40,13 +44,17 @@ export function QuestionsTab({
 }: QuestionsTabProps) {
   const [draft, setDraft] = useState<AuditQuestion[]>(audit.questions);
   const [dirty, setDirty] = useState(false);
-  const person = audit.config.entity_type === 'person';
+  const shared=audit.config.person_questions==='brand'
+  const person = audit.config.entity_type === 'person' && !shared;
+  const readOnly=shared&&(audit.status!=='awaiting_approval'||audit.responses.length>0)
+  const issue=shared?reviewIssue(audit.config,draft):''
+  const validate=(next:AuditQuestion[])=>shared?reviewSet(audit.config,audit.questions,next):next;
   const [fields,setFields]=useState<ProfileFields|null>(null);
   const profile=audit.config.person_profile;
   const missing=profile?.missing?.map(key=>profileLabels[key as keyof ProfileFields]).filter(Boolean)??[];
   const editable=person && audit.status==='awaiting_approval'&&!audit.responses.length;
   const regenerate=(next?:ProfileFields)=>{
-    if((next||dirty||person) && !window.confirm('Tạo lại câu hỏi sẽ thay thế các câu đã chỉnh sửa. Tiếp tục?'))return;
+    if((next||dirty||person||shared) && !window.confirm('Tạo lại câu hỏi sẽ thay thế các câu đã chỉnh sửa. Tiếp tục?'))return;
     void onRegenerate(next);
   };
   const [catFilter, setCatFilter] = useState<'ALL' | QuestionCategory | keyof typeof groupLabels>('ALL');
@@ -88,7 +96,7 @@ export function QuestionsTab({
 
   const updateItem = (id: string, patch: Partial<AuditQuestion>) => {
     setDraft((prev) =>
-      prev.map((q) => {
+      validate(prev.map((q) => {
         if (q.id !== id) return q;
         const next = { ...q, ...patch };
         if (patch.text !== undefined) {
@@ -103,13 +111,13 @@ export function QuestionsTab({
           next.approved = true;
         }
         return next;
-      })
+      }))
     );
     setDirty(true);
   };
 
   const deleteItem = (id: string) => {
-    setDraft((prev) => prev.filter((q) => q.id !== id));
+    setDraft((prev) => validate(prev.filter((q) => q.id !== id)));
     setDirty(true);
   };
 
@@ -129,14 +137,15 @@ export function QuestionsTab({
       max_level: newMaxLevel,
       approved: scope.flags.length === 0,
     };
-    setDraft((prev) => [...prev, item]);
+    setDraft((prev) => validate([...prev, item]));
+    if(shared&&catFilter!=='ALL')setCatFilter(category);
     setNewText('');
     setDirty(true);
   };
 
   const handleSaveAndRun = async () => {
     if (dirty) {
-      await onSaveQuestions(draft);
+      if(!await onSaveQuestions(draft))return;
     }
     await onRunCollection();
   };
@@ -168,6 +177,8 @@ export function QuestionsTab({
             <p className="mt-1 text-xs leading-relaxed text-slate-ink">
               {person?'Rà soát câu hỏi theo hồ sơ đã nhận diện. Bạn có thể sửa hoặc thêm câu trước khi chạy AI.':'Duyệt câu hỏi trước khi gửi AI. Có thể sửa, thêm hoặc sinh lại. Bản dịch tiếng Việt chỉ để đọc.'}
             </p>
+            {shared&&<p className="mt-1 text-xs text-slate-ink">{audit.config.brand_name} · {profile?.role} · Câu trực tiếp và so sánh cần thêm chức danh, nghệ danh, công ty hoặc dự án.</p>}
+            {issue&&!readOnly&&<p role="status" className="mt-2 text-xs text-red-700">{issue}</p>}
             <div className="mt-3 flex flex-wrap gap-1.5">
               <span className="ui-pill bg-teal-light text-slate-ink">{approvedCount}/{draft.length} đã duyệt</span>
               <span className="ui-pill bg-rose-light text-[#600000]">{person?'Đích danh':'Đã biết thương hiệu'} {brandedCount}</span>
@@ -179,17 +190,18 @@ export function QuestionsTab({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {shared&&!readOnly&&<button type="button" disabled={!!busyAction||dirty} className="ui-btn-secondary" onClick={onEditProfile}>Sửa hồ sơ</button>}
             <button
               type="button"
               onClick={onTranslateQuestions}
-              disabled={busyAction !== null}
+              disabled={busyAction !== null || (shared&&dirty)}
               className="ui-btn-secondary"
             >
               <Languages className="h-3.5 w-3.5" />
               <span>{translateLabel}</span>
             </button>
-            <button type="button" onClick={()=>regenerate()} disabled={busyAction !== null} className="ui-btn-secondary">
+            {!readOnly&&<><button type="button" onClick={()=>regenerate()} disabled={busyAction !== null} className="ui-btn-secondary">
               <RefreshCw className="h-3.5 w-3.5" />
               <span>{person?'Tạo lại câu hỏi':'Sinh lại bằng AI'}</span>
             </button>
@@ -199,10 +211,10 @@ export function QuestionsTab({
                 <span>Lưu chỉnh sửa</span>
               </button>
             )}
-            <button type="button" onClick={handleSaveAndRun} disabled={busyAction !== null || approvedCount === 0} className="ui-btn-primary">
+            <button type="button" onClick={handleSaveAndRun} disabled={busyAction !== null || approvedCount === 0 || !!issue} className="ui-btn-primary">
               <Play className="h-3.5 w-3.5" />
               <span>Duyệt & chạy thu thập AI</span>
-            </button>
+            </button></>}
           </div>
         </div>
       </div>
@@ -221,7 +233,7 @@ export function QuestionsTab({
         })}
       </div>
 
-      <div className="ui-card p-4">
+      {!readOnly&&<div className="ui-card p-4">
         <div className="flex items-center gap-2">
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-yellow-light text-ink">
             <Plus className="h-3.5 w-3.5" />
@@ -270,9 +282,9 @@ export function QuestionsTab({
             <span>Thêm câu</span>
           </button>
         </div>
-      </div>
+      </div>}
 
-      <div className="space-y-2">
+      <fieldset disabled={readOnly||(shared&&!!busyAction)} className="min-w-0 space-y-2">
         {visibleQuestions.length === 0 ? (
           <div className="ui-card px-5 py-10 text-center text-sm text-muted-ink">
             Chưa có câu hỏi nào trong nhóm này.
@@ -324,7 +336,7 @@ export function QuestionsTab({
                     />
                   )}
                   <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    {audit.config.entity_type==='person' ? <select aria-label="Nhóm câu hỏi nhân hiệu" className="rounded-pill border border-hairline bg-canvas px-2 py-1 text-xs"
+                    {person ? <select aria-label="Nhóm câu hỏi nhân hiệu" className="rounded-pill border border-hairline bg-canvas px-2 py-1 text-xs"
                       value={groupFor(question.category,question.person_group)} onChange={e=>{
                         const group=e.target.value as keyof typeof groupLabels;
                         updateItem(question.id,{person_group:group,category:categoryFor(group)});
@@ -339,7 +351,7 @@ export function QuestionsTab({
                       ))}
                     </select>}
                     <span className={`ui-pill ${question.has_brand_name ? 'bg-rose-light text-[#600000]' : 'bg-teal-light text-slate-ink'}`}>
-                      {audit.config.entity_type==='person' ? (question.has_brand_name?'Đích danh':'Không nêu tên') : question.has_brand_name ? 'Người dùng đã biết đến thương hiệu' : 'Người dùng chưa biết đến thương hiệu'}
+                      {person ? (question.has_brand_name?'Đích danh':'Không nêu tên') : question.has_brand_name ? 'Người dùng đã biết đến thương hiệu' : 'Người dùng chưa biết đến thương hiệu'}
                     </span>
                     <select
                       value={question.max_level}
@@ -352,6 +364,9 @@ export function QuestionsTab({
                       <option value="positioned">Tối đa: {VISIBILITY_LEVEL_LABELS.positioned}</option>
                     </select>
                   </div>
+                  {shared&&!!question.validation_flags?.length&&<p className="mt-2 rounded-md bg-rose-light px-2 py-1 text-xs text-red-800">{question.validation_flags.join(' · ')}</p>}
+                  {shared&&<details className="mt-2 text-xs text-slate-ink"><summary className="cursor-pointer">Tại sao câu hỏi này được chọn?</summary>
+                    <p>{question.purpose} · Dữ kiện đã cung cấp · {question.supplied_facts?.join(', ')||'—'}</p></details>}
                   {question.validation_flags?.includes('brand_leak') && (
                     <div className="mt-2 rounded-md bg-rose-light px-2 py-1 text-[10px] font-semibold text-[#600000]">
                       {person ? 'Câu hỏi có dấu hiệu tiết lộ tên, tổ chức hoặc hồ sơ cá nhân. Hãy sửa trước khi chạy.' : 'Câu chưa biết thương hiệu đang chứa tên/website/sản phẩm của thương hiệu. Sửa câu hỏi hoặc đổi nhóm trước khi chạy.'}
@@ -363,19 +378,20 @@ export function QuestionsTab({
                     </div>
                   )}
                 </div>
-                <button
+                {shared&&!readOnly&&<button type="button" title={dirty?'Lưu chỉnh sửa trước khi sinh lại':'Sinh lại câu này'} aria-label={'Sinh lại câu '+question.id} disabled={dirty} className="shrink-0 rounded-pill p-2 text-muted-ink hover:bg-surface disabled:opacity-40" onClick={()=>onRegenerateOne?.(question.id)}><RefreshCw className="h-4 w-4"/></button>}
+                {!readOnly&&<button
                   type="button"
                   onClick={() => deleteItem(question.id)}
                   className="shrink-0 rounded-pill p-2 text-muted-ink transition-colors hover:bg-coral-light hover:text-[#600000]"
                   aria-label={`Xóa câu hỏi: ${question.text}`}
                 >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </button>}
               </div>
             </div>
           ))
         )}
-      </div>
+      </fieldset>
     </div>
   );
 }

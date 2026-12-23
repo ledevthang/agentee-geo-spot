@@ -1,3 +1,4 @@
+import {usesPersonalReport} from './person';
 import type { ActionPlanItem, AuditRun, ReportSynthesis } from '../types/audit';
 import { getReportDepthForConfig } from './reportDepth';
 
@@ -26,7 +27,7 @@ function quotedText(value: string): string {
 export function buildActionPlanMarkdown(audit: ActionPlanAudit, synthesis: ReportSynthesis): string {
   const { config, scores } = audit;
   const depth = getReportDepthForConfig(config);
-  const person=config.entity_type==="person";
+  const person=usesPersonalReport(config);
   const items = person?synthesis.action_plan:synthesis.action_plan.slice(0, depth.recommendationLimit);
   const lines = [
     person?'# Kế hoạch cải thiện nhân hiệu':'# Kế hoạch cải thiện website',

@@ -4,6 +4,7 @@ export type AuditStatus =
   | 'created'
   | 'crawling'
   | 'questions_ready'
+  | 'awaiting_profile'
   | 'awaiting_approval'
   | 'collecting'
   | 'analyzing'
@@ -157,19 +158,26 @@ export interface TechnicalAuditResult {
 export type PersonGroup = 'identity' | 'expertise' | 'discovery' | 'recommendation' | 'comparison' | 'evidence';
 
 export interface PersonProfile {
+  project?: string;
+  specialties?: string;
+  confirmed?: boolean;
+  ambiguous?: boolean;
+  suggestion?: string;
   role: string;
   organization?: string;
   audience?: string;
   positioning?: string;
   profiles?: string[];
   provenance?: 'self_reported' | 'website' | 'mixed';
-  sources?: Record<string, 'website' | 'self_reported'>;
+  sources?: Record<string, 'website' | 'self_reported' | 'ai'>;
   missing?: string[];
   unreadable?: boolean;
   verified?: false;
 }
 
 export interface PersonEvidence {
+  positioning_quote?: string;
+  expertise_quote?: string;
   identity: 'match' | 'conflict' | 'uncertain' | 'absent';
   topics: string[];
   sources: { url: string; kind: 'owned' | 'organization' | 'external' }[];
@@ -177,6 +185,10 @@ export interface PersonEvidence {
 
 export interface AuditQuestion {
   person_group?: PersonGroup;
+  purpose?: string;
+  positioning_probe?: boolean;
+  topic?: string;
+  supplied_facts?: string[];
   id: string;
   text: string;
   /** Vietnamese translation for display; `text` remains the market-language query sent to AI. */
@@ -491,6 +503,9 @@ export interface ReportBlueprint {
 }
 
 export interface AuditRunConfig {
+  /** 3 shares the full brand audit after profile confirmation. */
+  person_version?: 2 | 3;
+  person_questions?: 'brand';
   entity_type?: 'business' | 'person';
   person_profile?: PersonProfile;
   website_url: string;

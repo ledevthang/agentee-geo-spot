@@ -1,3 +1,4 @@
+import {usesPersonalReport} from '../lib/person';
 import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileDown, Loader2, Printer } from 'lucide-react';
@@ -53,7 +54,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   const [exportError, setExportError] = useState<string | null>(null);
   const reportRef = useRef<HTMLElement>(null);
   const { config, technical, scores, synthesis } = audit;
-  const person=config.entity_type==='person';
+  const person=usesPersonalReport(config);
   const appendixEnabled = depth.appendix !== 'none';
   const showAppendix = includeAppendix && appendixEnabled;
   const hasTechnicalSection = Boolean(technical) && depth.showTechnicalSection;
@@ -397,7 +398,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                   <span className="text-xs font-normal text-white/50"> / 100</span>
                 </div>
                 <div className="mt-0.5 text-[9px] font-medium text-white/60">
-                  {person?'Nhân hiệu · 5 nhóm chỉ số':<>Khám phá {discoveryText} · Phòng thủ {brandDefenseScore?.toFixed(1) ?? '—'}</>}
+                  {config.person_version===2?'Nhân hiệu V2 · 50% / 50%':person?'Nhân hiệu · 5 nhóm chỉ số':<>Khám phá {discoveryText} · Phòng thủ {brandDefenseScore?.toFixed(1) ?? '—'}</>}
                 </div>
                 {scores && (
                   <div

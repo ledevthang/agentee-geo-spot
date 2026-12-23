@@ -1,3 +1,4 @@
+import {usesPersonalReport} from '../src/lib/person.ts';
 import { personAnalysis } from '../src/lib/person.ts';
 import { detectBrandMention } from '../src/lib/scoring.ts';
 import {
@@ -508,6 +509,7 @@ export function enforceTechnicalConsistency(
 }
 
 export function buildDeterministicFallbackAnalysis(params: {
+  questionText?:string;
   responseRecord: AIResponseRecord;
   config: AuditRunConfig;
 }): ResponseAnalysis {
@@ -569,7 +571,7 @@ export function buildDeterministicFallbackAnalysis(params: {
     confidence: 0.45,
     reviewed: false,
   };
-  return config.entity_type==='person' ? personAnalysis(config,responseRecord,analysis) : analysis;
+  return usesPersonalReport(config) ? personAnalysis(config,responseRecord,analysis,undefined,params.questionText) : analysis;
 }
 
 export function buildDeterministicFallbackSynthesis(params: {

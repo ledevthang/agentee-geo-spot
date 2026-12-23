@@ -1,5 +1,6 @@
+import {usesPersonalReport} from '../lib/person';
 import {PersonDetails} from './PersonReport';
-import {dimensions} from '../lib/person';
+import {dimensions,personV2Dimensions} from '../lib/person';
 import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useState } from 'react';
 import {
@@ -175,7 +176,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
   const { technical, scores, synthesis, blueprint, config } = audit;
   const depth = getReportDepthForConfig(config);
 
-  const person=config.entity_type==='person';
+  const person=usesPersonalReport(config);
   if (!technical && !scores && !person) {
     return (
       <div className="space-y-6">
@@ -187,11 +188,11 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
                 Khung báo cáo đánh giá GEO cho {config.brand_name}
               </h2>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-ink">
-                Hệ thống đang crawl website và sinh câu hỏi. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.
+                {audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ trước khi chấm điểm kỹ thuật và sinh câu hỏi.':'Hệ thống đang crawl website và sinh câu hỏi. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.'}
               </p>
             </div>
             <button type="button" onClick={() => onNavigateTab('questions')} className="ui-btn-secondary">
-              Xem bộ câu hỏi <ArrowRight className="h-3.5 w-3.5" />
+              {audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ':'Xem bộ câu hỏi'} <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
@@ -295,7 +296,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               {scores ? `${scores.valid_responses_count} lượt trả lời hợp lệ` : 'Chờ kết quả đánh giá'}
             </div>
             <p className="mt-3 max-w-sm text-[13px] font-medium leading-relaxed text-white/85">
-              {person&&!scores?'Duyệt bộ câu hỏi để bắt đầu đo mức độ hiện diện của bạn trên AI.':verdict}
+              {audit.status==='awaiting_profile'?'Xác nhận hồ sơ trước khi tạo câu hỏi.':person&&!scores?'Duyệt bộ câu hỏi để bắt đầu đo mức độ hiện diện của bạn trên AI.':verdict}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px] text-white/50">
               <Clock3 className="h-3 w-3" />
@@ -310,10 +311,10 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               )}
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-2">
-              {person&&!scores?<button className="ui-btn-secondary" onClick={()=>onNavigateTab('questions')}>Xem bộ câu hỏi</button>:<>
-              <button type="button" onClick={() => onNavigateTab('action-plan')} className="inline-flex items-center gap-1.5 rounded-pill bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-white/90">
+              {person&&!scores?<button className="ui-btn-secondary" onClick={()=>onNavigateTab('questions')}>{audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ':'Xem bộ câu hỏi'}</button>:<>
+              {config.person_version!==2&&<button type="button" onClick={() => onNavigateTab('action-plan')} className="inline-flex items-center gap-1.5 rounded-pill bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-white/90">
                 Xem kế hoạch hành động <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              </button>}
               <button type="button" onClick={() => onNavigateTab('report')} className="inline-flex items-center gap-1.5 rounded-pill border border-white/20 px-4 py-2 text-xs font-semibold text-white/80 hover:bg-white/10">
                 Báo cáo PDF
               </button>
@@ -332,13 +333,13 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               </button></>}
             </div>
             <div className="mt-6 border-t border-white/10 pt-4 font-mono text-[11px] text-white/45">
-              {person?'Điểm Nhân hiệu tính theo trọng số của 5 nhóm chỉ số.':geoFormula}
+              {config.person_version===2?'V2 · 50% nhận diện + 50% chuyên môn và định vị':person?'Điểm Nhân hiệu tính theo trọng số của 5 nhóm chỉ số.':geoFormula}
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-          {person ? dimensions.map(([label,weight,detail],i)=>{
+          {person ? (config.person_version?personV2Dimensions:dimensions).map(([label,weight,detail],i)=>{
             const metric=scores?.personal?.metrics[i];
             return <KpiTile key={label} label={label} value={metric?.value?.toFixed(1)??'—'}
               suffix="/100" note={(metric?.value==null?'Chưa đủ dữ liệu':metric.hits+'/'+metric.count+' mẫu khớp')+' · '+weight+'% · '+detail}

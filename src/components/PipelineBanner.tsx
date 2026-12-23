@@ -55,6 +55,7 @@ export function PipelineBanner({
     audit.status === 'scoring' ||
     audit.status === 'reporting';
 
+  const profileOnly=audit.config.entity_type==='person'&&(audit.config.person_version!==3||!audit.config.person_profile?.confirmed)
   const currentIdx = getStepIndex(audit.status);
   const approvedCount = audit.questions.filter((q) => q.approved).length;
 
@@ -67,7 +68,7 @@ export function PipelineBanner({
               <span className="text-brand">
                 Bước {Math.min(currentIdx + 1, STEPS.length)}/{STEPS.length}
               </span>
-              <span className="truncate text-muted-ink">{currentIdx===0 && audit.config.entity_type==='person' ? 'Hồ sơ cá nhân' : STEPS[currentIdx]?.label}</span>
+              <span className="truncate text-muted-ink">{currentIdx===0 && profileOnly ? 'Hồ sơ cá nhân' : STEPS[currentIdx]?.label}</span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-pill bg-hairline-soft">
               <div
@@ -108,7 +109,7 @@ export function PipelineBanner({
                       done ? 'text-success' : active ? 'text-brand' : 'text-muted-ink'
                     }`}
                   >
-                    {idx===0 && audit.config.entity_type==='person' ? 'Hồ sơ cá nhân' : step.label}
+                    {idx===0 && profileOnly ? 'Hồ sơ cá nhân' : step.label}
                   </span>
                   {idx < STEPS.length - 1 && (
                     <span
@@ -123,20 +124,21 @@ export function PipelineBanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {audit.status==='awaiting_profile'&&<button className="ui-btn-primary" onClick={onGoToQuestions}>Hoàn thiện hồ sơ</button>}
           {audit.status === 'awaiting_approval' && (
             <>
               <button type="button" onClick={onGoToQuestions} className="ui-btn-secondary px-3.5 py-2">
                 Rà soát {audit.questions.length} câu hỏi
               </button>
-              <button
+              {audit.config.person_version!==2&&<button
                 type="button"
                 onClick={() => onRunCollection()}
-                disabled={busyAction !== null || approvedCount === 0}
+                disabled={busyAction !== null || approvedCount === 0 || (audit.config.person_version===3 && audit.questions.some(q=>q.validation_flags?.length))}
                 className="ui-btn-primary px-3.5 py-2"
               >
                 <Play className="h-3.5 w-3.5" />
                 <span>Chạy thu thập AI ({approvedCount} câu)</span>
-              </button>
+              </button>}
             </>
           )}
 
@@ -166,7 +168,7 @@ export function PipelineBanner({
         </div>
       </div>
 
-      {audit.status==='awaiting_approval'&&!!audit.config.person_profile?.missing?.length&&<p role="status" className="mt-3 rounded-card bg-yellow-light p-3 text-xs text-[#746019]">
+      {!audit.config.person_version&&audit.status==='awaiting_approval'&&!!audit.config.person_profile?.missing?.length&&<p role="status" className="mt-3 rounded-card bg-yellow-light p-3 text-xs text-[#746019]">
         Hồ sơ chưa đầy đủ. <button type="button" className="font-semibold underline" onClick={onGoToQuestions}>Xem và bổ sung thông tin</button> hoặc tiếp tục đo AI.
       </p>}
       {(audit.progress_message || audit.error_message) && (

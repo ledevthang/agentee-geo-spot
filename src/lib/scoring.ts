@@ -1,3 +1,4 @@
+import {usesPersonalReport} from './person.ts';
 import { personalScore } from './person.ts';
 import { siteMatePreview } from './siteMatePreview';
 import type {
@@ -926,7 +927,7 @@ export function computeAuditScores(params: {
   const geoTotal =
     Math.round((0.4 * technicalScore + 0.6 * visibilityScore) * 10) / 10;
 
-  const personal = params.config?.entity_type === 'person'
+  const personal = params.config && usesPersonalReport(params.config)
     ? personalScore(params.config, questions, validResponses)
     : undefined;
   return {
@@ -968,7 +969,7 @@ export function computeAuditScores(params: {
     missing_responses_count: excludedResponses,
     scored_question_count: new Set(scoredEntries.map((entry) => entry.question!.id)).size,
     negative_mention_count: negativeMentionCount,
-    formula_version: personal ? 'personal-geo-v1' : SCORING_RULES.version,
+    formula_version: personal ? (params.config?.person_questions?'personal-geo-v2-brand':params.config?.person_version ? 'personal-geo-v2':'personal-geo-v1') : SCORING_RULES.version,
     sample_ledger: sampleLedger,
     by_platform: byPlatform,
     by_category: byCategory,

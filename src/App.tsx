@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileText, Loader2, LogOut, Menu, Plus, Settings, Shield, Wallet } from 'lucide-react';
-import type {ProfileFields} from './lib/person';
+import {PersonReview} from './components/PersonReview';
+import {usesPersonalReport,type ProfileFields} from './lib/person';
 import { ActionPlanTab } from './components/ActionPlanTab';
 import { AdminModal } from './components/AdminModal';
 import { CostsPage } from './components/CostsPage';
@@ -72,8 +73,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeAudit, setActiveAudit] = useState<AuditRun | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => (getAuditIdFromPath() ? 'overview' : 'progress'));
-  const person = activeAudit?.config.entity_type==='person';
-  const TAB_ITEMS = useMemo(()=>ALL_TABS.filter(t=>!person || t.id!=='technical'),[person]);
+  const person = usesPersonalReport(activeAudit?.config);
+  const profileFlow=!!activeAudit?.config.person_version;
+  const v2=activeAudit?.config.person_version===2;
+  const TAB_ITEMS = useMemo(()=>ALL_TABS.filter(t=>(!person || t.id!=='technical')&&(!v2||t.id!=='action-plan')),[person,v2]);
+  useEffect(()=>{if(v2&&activeTab==='action-plan')setActiveTab('overview')},[v2,activeTab]);
   useEffect(()=>{if(person && activeTab==='technical') setActiveTab('overview');},[person,activeTab]);
   const activeTabInList = TAB_ITEMS.some((tab) => tab.id === activeTab);
   const [capabilities, setCapabilities] = useState<ServerCapabilities>({
@@ -317,17 +321,18 @@ export default function App() {
     setSelectedId(data.audit.id);
     applyAudit(data.audit);
     setNewAuditPrefillUrl('');
-    setActiveTab('progress');
+    setActiveTab(input.entity_type==='person'?'questions':'progress');
     showToast(input.entity_type==='person'?'Đã tạo phiên đánh giá nhân hiệu.':'Đã tạo phiên đánh giá. Đang đọc dữ liệu website...');
   };
 
-  const personUpdate = async (id:string, action:'person-actions'|'person-repeat',body={})=>{
+  const personUpdate = async (id:string, action:string,body={})=>{
     setBusyAction(action);
     setBannerError(null);
     try {
-      const res=await fetch(apiUrl('/api/audits/'+id+'/'+action),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const res=await fetch(apiUrl('/api/audits/'+id+'/'+action),{method:action==='questions'?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       const data=await parseApiJson<{audit:AuditRun;error?:string}>(res);
       if(!res.ok) throw new Error(data.error);
+      if(action.startsWith('person-profile/'))await fetchListAndHealth();
       if(action==='person-repeat'){
         await fetchListAndHealth();
         setSelectedId(data.audit.id);
@@ -392,7 +397,7 @@ export default function App() {
   };
 
   const handleSaveQuestions = async (questions: AuditQuestion[]) => {
-    if (!activeAudit) return;
+    if (!activeAudit) return false;
     setBusyAction('save-questions');
     setBannerError(null);
     try {
@@ -405,8 +410,10 @@ export default function App() {
       if (!res.ok) throw new Error(data.error || 'Không lưu được câu hỏi.');
       if (data.audit) applyAudit(data.audit);
       showToast('Đã lưu bộ câu hỏi.');
+      return true;
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Lỗi lưu câu hỏi.');
+      return false;
     } finally {
       setBusyAction(null);
     }
@@ -424,7 +431,7 @@ export default function App() {
       if (!res.ok) throw new Error(data.error || 'Không sinh lại được câu hỏi.');
       if (data.audit) applyAudit(data.audit);
       if(fields) await fetchListAndHealth();
-      showToast('Đã sinh lại bộ câu hỏi.');
+      showToast(data.audit?.status==='crawling'?'Đang quét website và tạo lại bộ câu hỏi.':'Đã sinh lại bộ câu hỏi.');
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Lỗi sinh câu hỏi.');
     } finally {
@@ -478,6 +485,14 @@ export default function App() {
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const questionProps = {
+    onSaveQuestions: handleSaveQuestions,
+    onRegenerate: handleRegenerateQuestions,
+    onTranslateQuestions: handleTranslateQuestions,
+    onRunCollection: handleRunCollection,
+    busyAction,
   };
 
   const handleResumeCollection = async () => {
@@ -821,7 +836,7 @@ export default function App() {
                   onGoToQuestions={() => setActiveTab('questions')}
                   onRunCollection={handleRunCollection}
                   onResumeCollection={handleResumeCollection}
-                  onRetryCrawl={handleRecrawl}
+                  onRetryCrawl={activeAudit.config.person_version===3&&!activeAudit.responses.length?()=>personUpdate(activeAudit.id,'crawl'):handleRecrawl}
                   busyAction={busyAction}
                 />
               )}
@@ -895,7 +910,7 @@ export default function App() {
                 onGoToQuestions={() => setActiveTab('questions')}
                 onRunCollection={handleRunCollection}
                 onResumeCollection={handleResumeCollection}
-                onRetryCrawl={handleRecrawl}
+                onRetryCrawl={activeAudit.config.person_version===3&&!activeAudit.responses.length?()=>personUpdate(activeAudit.id,'crawl'):handleRecrawl}
                 busyAction={busyAction}
               />
 
@@ -918,16 +933,18 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'questions' && (
-                <QuestionsTab key={activeAudit.id}
-                  audit={activeAudit}
-                  onSaveQuestions={handleSaveQuestions}
-                  onRegenerate={handleRegenerateQuestions}
-                  onTranslateQuestions={handleTranslateQuestions}
-                  onRunCollection={handleRunCollection}
-                  busyAction={busyAction}
+              {activeTab === 'questions' && (profileFlow ? (
+                <PersonReview key={activeAudit.id+activeAudit.updated_at} audit={activeAudit}
+                  busy={!!busyAction}
+                  submit={(path,body)=>personUpdate(activeAudit.id,path,body)}
+                  run={()=>void handleRunCollection()}
+                  renderQuestions={onEditProfile=><QuestionsTab {...questionProps}
+                    audit={activeAudit} onEditProfile={onEditProfile}
+                    onRegenerateOne={id=>personUpdate(activeAudit.id,'questions/'+id+'/regenerate')} />}
                 />
-              )}
+              ) : (
+                <QuestionsTab key={activeAudit.id} audit={activeAudit} {...questionProps} />
+              ))}
 
               {activeTab === 'evidence' && (
                 <EvidenceQATab
@@ -938,7 +955,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'action-plan' && (
+              {activeTab === 'action-plan' && !v2 && (
                 <ActionPlanTab toggle={person?(code,completed)=>personUpdate(activeAudit.id,'person-actions',{code,completed}):undefined}
                   audit={activeAudit}
                   onResynthesize={handleResynthesize}

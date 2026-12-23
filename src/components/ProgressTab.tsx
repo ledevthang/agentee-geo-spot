@@ -1,4 +1,4 @@
-import {dimensions} from '../lib/person';
+import {dimensions,personV2Dimensions} from '../lib/person';
 import { ArrowRight, ArrowUpRight, Link2, Minus, Plus, TrendingDown, TrendingUp } from 'lucide-react';
 import { auditLevelLabel, brandProgressHistory, type AuditListItem, type BrandGroup } from '../lib/brands';
 import { PLATFORM_LABELS } from '../lib/scoring';
@@ -19,6 +19,7 @@ const STATUS_TEXT: Record<AuditStatus, string> = {
   created: 'Khởi tạo',
   crawling: 'Đang crawl',
   questions_ready: 'Sinh câu hỏi',
+  awaiting_profile: 'Chờ xác nhận hồ sơ',
   awaiting_approval: 'Chờ duyệt',
   collecting: 'Đang hỏi AI',
   analyzing: 'Đang phân tích',
@@ -200,7 +201,7 @@ function ScoreChart({ brand }: { brand: BrandGroup }) {
 }
 
 export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit,busy,repeat }: ProgressTabProps) {
-  const person=!!brand.latest.person_key;
+  const person=!!brand.latest.person_key&&brand.latest.config.person_version!==3;
   const selected=brand.audits.find(a=>a.id===selectedId)??brand.latest;
   const { showToast } = useToast();
   const latest = brand.latestCompleted ?? brand.latest;
@@ -289,7 +290,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit,bu
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:col-span-7">
-            {person?dimensions.map(([label],i)=>{
+            {person?(latest.config.person_version?personV2Dimensions:dimensions).map(([label],i)=>{
               const value=latest.personal?.metrics[i]?.value??null;
               return <MetricCard key={label} label={label} value={value} delta={deltaOf(value,brand.previousCompleted?.personal?.metrics[i]?.value)}/>;
             }):<>

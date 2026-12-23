@@ -10,6 +10,7 @@ export interface AuditListItem {
   personal?: import('./person').PersonalScore;
   config: {
     website_url: string;
+    person_version?:2|3;
     entity_type?: 'business'|'person';
     person_profile?: import('../types/audit').PersonProfile;
     brand_aliases?: string[];
