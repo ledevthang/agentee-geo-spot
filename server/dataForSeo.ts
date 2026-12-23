@@ -1,3 +1,4 @@
+import { normalizeMarket } from '../src/lib/googleAiMode.ts';
 import type {
   LocalBusinessProfile,
   ReviewPlatform,
@@ -482,6 +483,12 @@ interface ModeResult {
 export async function fetchGoogleAiMode(query: string, market: string) {
   const auth = basicAuth();
   if (!auth || !hasDataForSeoCredentials()) throw new Error('Chưa cấu hình DataForSEO.');
+  // Existing audits may still contain a misspelling in the generated location suffix.
+  const originalMarket = market.trim();
+  market = normalizeMarket(market);
+  if (market !== originalMarket && market.startsWith('Việt Nam')) {
+    query = query.replaceAll(' tại ' + originalMarket + '?', ' tại ' + market + '?');
+  }
   const languages: Record<string, string> = {
     english: 'en', japanese: 'ja', korean: 'ko', chinese: 'zh-CN',
   };
@@ -519,7 +526,8 @@ export async function fetchGoogleAiMode(query: string, market: string) {
   const text = answer ? readItem(answer) : '';
   return {
     text, cost, citations: [...sources.values()],
-    error: code !== 20000 ? `DataForSEO lỗi ${code ?? 'không xác định'}`
+    error: code === 40501 ? 'DataForSEO lỗi 40501: tham số không hợp lệ. Kiểm tra thị trường và câu hỏi.'
+      : code !== 20000 ? `DataForSEO lỗi ${code ?? 'không xác định'}`
       : !text ? 'Google AI Mode không trả về câu trả lời.' : undefined,
   };
 }

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { normalizeMarket } from '../src/lib/googleAiMode.ts';
 import * as cheerio from 'cheerio';
 import {
   contains,
@@ -339,7 +340,7 @@ function applyFields(
     ...c,
     brand_name: f.name || new URL(c.website_url).hostname,
     industry: f.industry || '',
-    market: f.market || '',
+    market: normalizeMarket(f.market || ''),
     brand_aliases: list(f.aliases),
     competitors: list(f.peers),
     person_profile: {

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { googleModeFailure, normalizeMarket } from './googleAiMode.ts';
 import assert from 'node:assert/strict';
 import type { AIResponseRecord, AuditRunConfig, AuditQuestion } from '../types/audit';
 import { personAnalysis, personQuestions, personScope, personalPlan, personalScore } from './person.ts';
@@ -31,6 +32,19 @@ const c: AuditRunConfig = {
   max_crawl_pages: 0,
 };
 const questions = personQuestions(c);
+test('Vietnam market aliases and legacy Google Mode validation failures', async () => {
+  const config = await updateFields(c, { market: 'Việt Name' });
+  assert.equal(config.market, 'Việt Nam');
+  assert.ok(personQuestions(config).some(q => q.text.includes('tại Việt Nam?')));
+  assert.equal(normalizeMarket('Viet Nam – English'), 'Việt Nam – English');
+  assert.equal(normalizeMarket('Vietnam – English'), 'Vietnam – English');
+  assert.equal(normalizeMarket('Singapore'), 'Singapore');
+  const error = { platform:'google_ai_mode', status:'error', error_message:'DataForSEO lỗi 40501' } as AIResponseRecord;
+  const legacy = {config:{...c, market:'Việt Name'},status:'partial' as const,responses:[error]};
+  assert.match(googleModeFailure(legacy)!, /40501.*Việt Nam/);
+  assert.equal(googleModeFailure({...legacy, status:'done'}), undefined);
+  assert.equal(googleModeFailure({...legacy, responses:[{...error,status:'missing_key'}]}), undefined);
+});
 function response(
   q: AuditQuestion,
   text = 'Nguyen Van An là CEO tại Alpha Group, chuyên về AI.',

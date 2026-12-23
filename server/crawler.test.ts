@@ -109,10 +109,11 @@ test('Google AI Mode requests localized search and preserves citations, costs an
   const ref = { url: 'https://example.org/', title: 'Example' };
   let code = 20000;
   let markdown = 'Answer';
+  let expectedKeyword = 'Mua ở đâu?';
   t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
     assert.equal(url, 'https://api.dataforseo.com/v3/serp/google/ai_mode/live/advanced');
     assert.deepEqual(JSON.parse(String(options.body)), [{
-      keyword: 'Mua ở đâu?', location_name: 'Vietnam', language_code: 'vi',
+      keyword: expectedKeyword, location_name: 'Vietnam', language_code: 'vi',
     }]);
     return Response.json({ status_code: 20000, cost: 0.01, tasks: [{
       status_code: code, result: [{ items: [{
@@ -126,6 +127,11 @@ test('Google AI Mode requests localized search and preserves citations, costs an
   assert.ok((await query()).error);
   code = 40501;
   assert.match((await query()).error!, /40501/);
+  code = 20000;
+  markdown = 'Answer';
+  expectedKeyword = 'Ai tư vấn tại Việt Nam?';
+  const resumed = await fetchGoogleAiMode('Ai tư vấn tại Việt Name?', 'Việt Name');
+  assert.equal(resumed.text, 'Answer');
   process.env.DATAFORSEO_ENABLED = 'false';
   await assert.rejects(query(), /DataForSEO/);
 });

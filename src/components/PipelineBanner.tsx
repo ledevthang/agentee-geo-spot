@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Loader2, Play, RefreshCw } from 'lucide-react';
 import type { AuditRun } from '../types/audit';
+import { googleModeFailure } from '../lib/googleAiMode';
 
 interface PipelineBannerProps {
   audit: AuditRun;
@@ -179,7 +180,7 @@ export function PipelineBanner({
           ) : isRunning ? (
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-blue" />
           ) : null}
-          <span>{audit.error_message || audit.progress_message}</span>
+          <span>{audit.error_message || googleModeFailure(audit) || audit.progress_message}</span>
         </div>
       )}
     </div>
