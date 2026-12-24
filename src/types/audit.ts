@@ -135,6 +135,7 @@ export interface ReviewPlatformProfile {
 }
 
 export interface TechnicalAuditResult {
+  page_language?: string;
   total_score: number;
   readiness_tier: string;
   business_type?: BusinessType;

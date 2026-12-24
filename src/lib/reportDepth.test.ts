@@ -92,3 +92,32 @@ test('action plan Markdown follows the recommendation limit of the current repor
     assert.equal(markdown.match(/^### GEO-/gm)?.length, expected);
   }
 });
+
+import { pageLanguage, reportLanguage, protectReportText, reportFragments, translationBatches } from './reportLanguage';
+
+test('report language follows localized URL, HTML, content and legacy audit market', () => {
+  assert.equal(pageLanguage('https://example.com/ja-JP/about', 'en'), 'ja');
+  assert.equal(pageLanguage('https://example.com/?lang=zh-Hans', 'en'), 'zh');
+  assert.equal(pageLanguage('https://example.com', 'ko_KR'), 'ko');
+  assert.equal(pageLanguage('https://example.com', '', 'Our services'), 'en');
+  assert.equal(pageLanguage('https://example.com', '', 'Dịch vụ'), 'vi');
+  const config = { website_url: 'https://example.com', market: 'Japan – Japanese' } as AuditRunConfig;
+  assert.equal(reportLanguage({ config }), 'ja');
+  assert.equal(reportLanguage({ config: { ...config, market: '' } }), 'vi');
+});
+
+test('report placeholders round-trip brands, scores and domains with duplicate labels', () => {
+  const protect = protectReportText(['A+B', 'Agentee']);
+  const { masked, restore } = protect('A+B đạt 42.5% tại example.com');
+  assert.equal(masked, '[[0]] đạt [[1]] tại [[2]]');
+  assert.equal(restore('[[0]] scored [[1]] at [[2]]'), 'A+B scored 42.5% at example.com');
+  assert.deepEqual(translationBatches(['x','x','a'.repeat(1800)]).map(b => b.length), [1,1]);
+});
+
+test('long report text preserves placeholders, whitespace and unicode across batches', () => {
+  const text = '字'.repeat(1798) + '[[123]] ' + '文'.repeat(4100);
+  const parts = reportFragments(text);
+  assert.equal(parts.join(''), text);
+  assert.ok(parts.every(part => part.length <= 1800));
+  assert.ok(parts.some(part => part.includes('[[123]]')));
+});

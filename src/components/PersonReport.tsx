@@ -171,7 +171,7 @@ export function PersonDetails({ audit, report = false }: { audit: AuditRun; repo
               .slice(0, 5)
               .map((r) => (
                 <p data-pdf-keep key={r.id}>
-                  {r.platform} · Cần đối chiếu “{r.analysis!.evidence_quote}”
+                  {r.platform} · Cần đối chiếu <span translate="no">“{r.analysis!.evidence_quote}”</span>
                 </p>
               ))}
           </section>

@@ -1,3 +1,5 @@
+import { languages, reportLanguage, type ReportLanguage } from '../lib/reportLanguage';
+import { localizeReport } from '../lib/translateReport';
 import {usesPersonalReport} from '../lib/person';
 import { geoFormula, geoSummary } from '../lib/geoSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +51,9 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   const { showToast } = useToast();
   const [includeAppendix, setIncludeAppendix] = useState(true);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [choice, setChoice] = useState<'auto' | ReportLanguage>('auto');
+  const detected = reportLanguage(audit);
+  const language = choice === 'auto' ? detected : choice;
   const depth = getReportDepthForConfig(audit.config);
   const [exportProgress, setExportProgress] = useState<{ step: string; pct: number } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -74,8 +79,8 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   const measuredLabel = (() => {
     const date = new Date(measuredAt);
     if (!Number.isFinite(date.getTime())) return '—';
-    const dateText = date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const timeText = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const dateText = date.toLocaleDateString(language, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const timeText = date.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
     return `${dateText} · ${timeText}`;
   })();
   const iabGrade = iabMeasurementGrade(audit);
@@ -219,17 +224,33 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPdf = async () => {
+  const handleExport = async (print: boolean) => {
     if (!reportRef.current || exportingPdf) return;
+    const original = reportRef.current;
+    const copy = original.cloneNode(true) as HTMLElement;
+    copy.classList.add('report-export-copy');
     setExportingPdf(true);
     setExportProgress({ step: 'Đang chuẩn bị nội dung...', pct: 0 });
     setExportError(null);
     try {
+      const offset = language === 'vi' ? 0 : 0.5;
+      const translating = (fraction: number) => setExportProgress({
+        step: 'Đang dịch sang ' + languages[language] + '…', pct: fraction * offset,
+      });
+      if (offset) translating(0);
+      await localizeReport(copy, audit, language, translating);
+      if (!original.isConnected) return;
+      original.after(copy);
+      await document.fonts.ready;
+      if (print) {
+        window.print();
+        return;
+      }
       const result = await exportElementToPdf({
-        element: reportRef.current,
+        element: copy,
         filename: `geospot-report-${slug}.pdf`,
         brandLabel: config.brand_name,
-        onProgress: (step, pct) => setExportProgress({ step, pct }),
+        onProgress: (step, pct) => setExportProgress({ step, pct: offset + pct * (1 - offset) }),
       });
       showToast(`Đã xuất PDF (${result.pages} trang).`);
     } catch (err) {
@@ -240,6 +261,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
       setExportError(message);
       showToast(message, 'error');
     } finally {
+      copy.remove();
       setExportingPdf(false);
       setExportProgress(null);
     }
@@ -304,7 +326,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
   return (
     <div className="space-y-6">
       {/* Print & Export Action Bar */}
-      <div className="no-print ui-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="no-print ui-card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-4">
           {appendixEnabled ? (
             <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-ink">
@@ -324,15 +346,24 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
           <span className="ui-pill bg-surface text-slate-ink">{depth.label} · {depth.pdfEstimate}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-ink">
+            Ngôn ngữ báo cáo
+            <select className="rounded-lg border border-hairline bg-canvas px-2 py-2 text-ink"
+              disabled={exportingPdf} value={choice}
+              onChange={e => setChoice(e.target.value as typeof choice)}>
+              <option value="auto">Tự động ({languages[detected]})</option>
+              {Object.entries(languages).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+            </select>
+          </label>
           <button type="button" onClick={handleDownloadJson} className="ui-btn-secondary px-3.5 py-2">
             <Download className="h-3.5 w-3.5" />
             <span>Tải JSON</span>
           </button>
-          <button type="button" onClick={() => window.print()} className="ui-btn-secondary px-3.5 py-2">
+          <button type="button" disabled={exportingPdf} onClick={() => handleExport(true)} className="ui-btn-secondary px-3.5 py-2">
             <Printer className="h-3.5 w-3.5" />
             <span>In trang</span>
           </button>
-          <button type="button" onClick={handleDownloadPdf} disabled={exportingPdf} className="ui-btn-primary px-3.5 py-2">
+          <button type="button" onClick={() => handleExport(false)} disabled={exportingPdf} className="ui-btn-primary px-3.5 py-2">
             {exportingPdf ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
@@ -363,7 +394,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                 {depth.label} · {config.repeat_count} lượt/nền tảng
               </span>
               <span aria-hidden="true">·</span>
-              <span>Ngày đo: {measuredLabel}</span>
+              <span>Ngày đo: <time translate="no">{measuredLabel}</time></span>
             </span>
           </div>
           <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1230,7 +1261,10 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                   });
 
                   const { quote: rawSummaryQuote, topSuggested } = buildAppendixEvidenceSummary(
-                    group.items,
+                    language === 'vi' ? group.items : group.items.map(item => ({
+                      ...item,
+                      analysis: item.analysis && { ...item.analysis, evidence_quote_vi: undefined },
+                    })),
                     config.brand_name,
                     [...config.brand_aliases, ...(config.owned_products ?? [])]
                   );
@@ -1271,7 +1305,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                       </td>
                       <td className="px-2.5 py-1.5 text-slate-700">
                         {shortQuote ? (
-                          <div>&ldquo;{shortQuote}&rdquo;</div>
+                          <div translate="no">&ldquo;{shortQuote}&rdquo;</div>
                         ) : topSuggested.length > 0 ? (
                           <div>
                             <span className="font-medium text-slate-800">AI gợi ý:</span>{' '}
@@ -1287,7 +1321,7 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
                         )}
                         {topDomains.length > 0 && (
                           <div className="mt-0.5 font-mono text-[10px] text-slate-500">
-                            Nguồn: {topDomains.join(', ')}
+                            Nguồn: <span translate="no">{topDomains.join(', ')}</span>
                           </div>
                         )}
                       </td>
@@ -1305,12 +1339,12 @@ export function ReportPdfTab({ audit, brand }: ReportPdfTabProps) {
           className="no-print fixed inset-0 z-[70] flex items-center justify-center bg-ink/40 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Đang xuất PDF"
+          aria-label="Đang chuẩn bị báo cáo"
         >
           <div className="w-full max-w-sm rounded-feature bg-canvas p-6 shadow-modal">
             <div className="flex items-center gap-2 font-display text-base font-semibold text-ink">
               <Loader2 className="h-4 w-4 animate-spin text-brand" />
-              Đang xuất PDF
+              Đang chuẩn bị báo cáo
             </div>
             <p className="mt-2 text-xs text-slate-ink">{exportProgress.step}</p>
             <div className="mt-4 h-2 w-full overflow-hidden rounded-pill bg-hairline-soft">

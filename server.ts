@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
+import { translateReport, validBatch } from './server/reportTranslation.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  callFallbackJsonProvider,
   generateReportBlueprintWithLLM,
   synthesizeActionPlanWithLLM,
   translateQuestionsToVietnamese,
@@ -843,6 +845,23 @@ async function startServer() {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Không thể cập nhật kỹ thuật.',
       });
+    }
+  });
+
+  app.post('/api/audits/:id/report-translation', async (req, res) => {
+    const run = requireAudit(req, res);
+    if (!run) return;
+    const { language, lines } = req.body ?? {};
+    if (!validBatch(language, lines)) {
+      res.status(400).json({ error: 'Ngôn ngữ hoặc nội dung báo cáo không hợp lệ.' });
+      return;
+    }
+    try {
+      const scope = JSON.stringify([run.org_id, run.id]);
+      const items = await translateReport(scope, language, lines, callFallbackJsonProvider);
+      res.json({ items });
+    } catch {
+      res.status(502).json({ error: 'Không thể dịch đầy đủ báo cáo. Vui lòng thử lại hoặc chọn Tiếng Việt.' });
     }
   });
 

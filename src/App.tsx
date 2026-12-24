@@ -963,7 +963,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'report' && <ReportPdfTab audit={activeAudit} brand={auditBrandMetric} />}
+              {activeTab === 'report' && <ReportPdfTab key={activeAudit.id} audit={activeAudit} brand={auditBrandMetric} />}
               </div>
             </>
           )}

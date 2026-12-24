@@ -183,3 +183,17 @@
     break-inside: avoid;
   }
 }
+
+@media screen {
+  .report-export-copy {
+    position: absolute;
+    left: -10000px;
+    top: 0;
+    width: 820px;
+  }
+}
+@media print {
+  .print-only-container:has(+ .report-export-copy) {
+    display: none !important;
+  }
+}

@@ -135,3 +135,33 @@ test('Google AI Mode requests localized search and preserves citations, costs an
   process.env.DATAFORSEO_ENABLED = 'false';
   await assert.rejects(query(), /DataForSEO/);
 });
+
+import { decodeTranslation, translateReport, validBatch } from './reportTranslation.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('report translation rejects missing, malformed or altered evidence', () => {
+  assert.equal(validBatch('fr', ['test']), false);
+  assert.equal(validBatch('ja', ['x'.repeat(4001)]), false);
+  assert.equal(validBatch('en', ['Đo']), true);
+  assert.throws(() => decodeTranslation(['[[0]]'], '{"items":["[[1]]"]}'));
+  assert.throws(() => decodeTranslation(['A','B'], '{"items":["A"]}'));
+  assert.throws(() => decodeTranslation(['A'], null));
+});
+
+test('report translations persist by audit, language and content and retry failures', async t => {
+  const directory = mkdtempSync(join(tmpdir(),'geospot-translation-'));
+  t.after(() => rmSync(directory, {recursive:true, force:true}));
+  let calls = 0;
+  const provider = async () => ++calls === 1 ? null : '{"items":["Score"]}';
+  const run = (id='a', lang:'en'|'ja'='en', text='Điểm') => translateReport(id,lang,[text],provider,directory);
+  await assert.rejects(run());
+  await Promise.all([run(), run()]);
+  assert.deepEqual(await run(), ['Score']);
+  assert.equal(calls, 2);
+  await run('b');
+  await run('a','ja');
+  await run('a','en','Điểm số');
+  assert.equal(calls, 5);
+});

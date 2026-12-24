@@ -21,7 +21,7 @@ export async function exportElementToPdf(params: {
 
   // Collect bounding boxes before canvas capture so tables/sections never split mid-row
   const keepElements = element.querySelectorAll(
-    'header, h2, svg, tr, .print-avoid-break, [data-pdf-keep]'
+    'header, h2, svg, tr, .print-avoid-break, [data-pdf-keep]',
   );
   const keepBlocks: PdfKeepBlock[] = [];
   keepElements.forEach((el) => {
@@ -56,6 +56,28 @@ export async function exportElementToPdf(params: {
     unit: 'mm',
     format: 'a4',
   });
+
+  // jsPDF's built-in fonts cannot render Vietnamese diacritics or CJK glyphs.
+  const labels = {
+    vi: ['Báo cáo đánh giá GEO', 'Trang'],
+    en: ['GEO Audit', 'Page'],
+    ja: ['GEO 評価レポート', 'ページ'],
+    ko: ['GEO 평가 보고서', '페이지'],
+    zh: ['GEO 评估报告', '页'],
+  };
+  const [title, page] = labels[element.lang as keyof typeof labels] ?? labels.vi;
+  const runningLine = (left: string, right: string, baseline: number) => {
+    const line = document.createElement('canvas');
+    line.width = Math.round((pageWidthMm - 2 * marginX) * 12);
+    line.height = 56;
+    const ctx = line.getContext('2d')!;
+    ctx.font = '32px sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(left, 0, 40, line.width * 0.65);
+    ctx.textAlign = 'right';
+    ctx.fillText(right, line.width, 40, line.width * 0.33);
+    pdf.addImage(line, 'PNG', marginX, baseline - 40 / 12, line.width / 12, line.height / 12);
+  };
 
   const pageWidthMm = pdf.internal.pageSize.getWidth(); // 210
   const pageHeightMm = pdf.internal.pageSize.getHeight(); // 297
@@ -98,26 +120,13 @@ export async function exportElementToPdf(params: {
     if (ctx) {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-      ctx.drawImage(
-        canvas,
-        0,
-        srcY,
-        canvas.width,
-        srcHeight,
-        0,
-        0,
-        canvas.width,
-        srcHeight
-      );
+      ctx.drawImage(canvas, 0, srcY, canvas.width, srcHeight, 0, 0, canvas.width, srcHeight);
     }
 
     // Running executive top header on pages 2..N
     const topY = i === 0 ? marginTopPage1 : marginTopRunning;
     if (i > 0) {
-      pdf.setFontSize(7.5);
-      pdf.setTextColor(100, 116, 139);
-      pdf.text(`Agentee GEOSpot · Báo cáo Đánh giá GEO Audit`, marginX, 7.5);
-      pdf.text(brandLabel, pageWidthMm - marginX, 7.5, { align: 'right' });
+      runningLine(`Agentee GEOSpot · ${title}`, brandLabel, 7.5);
       pdf.setDrawColor(226, 232, 240);
       pdf.setLineWidth(0.25);
       pdf.line(marginX, 9.5, pageWidthMm - marginX, 9.5);
@@ -131,12 +140,11 @@ export async function exportElementToPdf(params: {
     pdf.setDrawColor(226, 232, 240);
     pdf.setLineWidth(0.25);
     pdf.line(marginX, pageHeightMm - 9.5, pageWidthMm - marginX, pageHeightMm - 9.5);
-    pdf.setFontSize(7.5);
-    pdf.setTextColor(100, 116, 139);
-    pdf.text(`Agentee GEOSpot · ${brandLabel}`, marginX, pageHeightMm - 5.2);
-    pdf.text(`Trang ${i + 1} / ${totalPages}`, pageWidthMm - marginX, pageHeightMm - 5.2, {
-      align: 'right',
-    });
+    runningLine(
+      `Agentee GEOSpot · ${brandLabel}`,
+      `${page} ${i + 1} / ${totalPages}`,
+      pageHeightMm - 5.2,
+    );
   }
 
   pdf.save(filename);

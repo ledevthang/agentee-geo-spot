@@ -1,3 +1,4 @@
+import { pageLanguage } from '../src/lib/reportLanguage.ts';
 import * as cheerio from 'cheerio';
 import { getTechnicalReadinessTier } from '../src/lib/scoring.ts';
 import {
@@ -43,6 +44,7 @@ const AI_BOT_NAMES = [
 ];
 
 interface ParsedPageData {
+  language?: string;
   url: string;
   statusCode: number;
   title: string;
@@ -356,6 +358,7 @@ function parseHtmlPage(
     hasLocalProofSignal,
     postalAddress: postalAddress || undefined,
     isJsShell,
+    language: pageLanguage(url, $('html').attr('lang') || $('meta[property="og:locale"]').attr('content'), bodyText.slice(0, 1500)),
     bodyTextSnippet: bodyText.slice(0, 900),
   };
 }
@@ -1219,6 +1222,7 @@ export async function crawlAndAuditWebsite(params: {
     dimensions,
     checks,
     pages,
+    page_language: homepage.language,
     site_context_summary: siteContextSummary,
     crawled_at: new Date().toISOString(),
   };
