@@ -12,9 +12,6 @@ import {
 
 export const requiredFields = {
   name: 'Xác định người cần đo',
-  role: 'Phân biệt người trùng tên',
-  industry: 'Cung cấp ngữ cảnh nghề nghiệp',
-  specialties: 'Đo từng chủ đề. Đặt chủ đề ưu tiên trước, phân cách bằng dấu phẩy',
 };
 export function missingFields(f: ProfileFields) {
   return (Object.keys(requiredFields) as (keyof typeof requiredFields)[]).filter(
@@ -34,25 +31,27 @@ export const personalCategories = {
   buying_advice: 'Tư vấn lựa chọn',
   problem_solving: 'Giải quyết vấn đề',
 };
-function hasContext(c: AuditRunConfig, text: string) {
+function identityHints(c: AuditRunConfig) {
   const p = c.person_profile!;
+  const hints = [p.role, p.organization, p.project, ...c.brand_aliases].filter(
+    (term): term is string => !!normalize(term),
+  );
+  return hints.length ? hints : [new URL(c.website_url).hostname.replace(/^www\./, '')];
+}
+function hasContext(c: AuditRunConfig, text: string) {
   const outside = ' ' + normalize(text) + ' ';
   const name = ' ' + normalize(c.brand_name) + ' ';
-  return [p.role, p.organization, p.project, ...c.brand_aliases].some((term) =>
-    contains(outside.replaceAll(name, ' '), term),
-  );
+  return identityHints(c).some((term) => contains(outside.replaceAll(name, ' '), term));
 }
 export function addContext(c: AuditRunConfig, text: string) {
   if (!text || hasContext(c, text)) return text;
   const index = text.toLowerCase().indexOf(c.brand_name.toLowerCase());
   if (index < 0) return text;
   const p = c.person_profile!;
-  const label = [
-    p.role,
-    p.organization && !contains(p.role, p.organization) ? p.organization : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const label =
+    [p.role, p.organization && !contains(p.role, p.organization) ? p.organization : undefined]
+      .filter(Boolean)
+      .join(' · ') || identityHints(c)[0];
   const end = index + c.brand_name.length;
   return text.slice(0, end) + ' (' + label + ')' + text.slice(end);
 }

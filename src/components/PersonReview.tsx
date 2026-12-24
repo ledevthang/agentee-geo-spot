@@ -45,13 +45,9 @@ export function PersonReview({
         )}
         <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
           {(Object.keys(profileLabels) as (keyof ProfileFields)[]).map((k) => {
+            if (k === 'positioning') return null;
             const reason = requiredFields[k as keyof typeof requiredFields];
-            const source =
-              fields[k] === original[k]
-                ? p.sources?.[k]
-                : fields[k] === p.suggestion
-                  ? 'ai'
-                  : 'self_reported';
+            const source = fields[k] === original[k] ? p.sources?.[k] : 'self_reported';
             return (
               <label key={k} className="space-y-1 font-semibold">
                 {k === 'industry' ? 'Lĩnh vực chính' : profileLabels[k]}
@@ -70,15 +66,6 @@ export function PersonReview({
                 <span className="block text-xs font-normal text-slate-ink">
                   {reason || (k === 'profiles' ? 'Tối đa 5 URL, phân cách bằng dấu phẩy' : 'Tùy chọn')}
                 </span>
-                {k === 'positioning' && p.suggestion && (
-                  <button
-                    className="text-xs text-brand underline"
-                    type="button"
-                    onClick={() => setFields({ ...fields, positioning: p.suggestion })}
-                  >
-                    Dùng gợi ý AI · {p.suggestion}
-                  </button>
-                )}
               </label>
             );
           })}
@@ -126,11 +113,9 @@ export function PersonReview({
     <div className="space-y-4">
       <section className="ui-feature-card space-y-3">
         <h2 className="font-display text-xl font-semibold">
-          {c.brand_name} · {p.role}
+          {[c.brand_name, p.role].filter(Boolean).join(' · ')}
         </h2>
-        <p className="text-sm">
-          {p.specialties} · {p.positioning}
-        </p>
+        {p.specialties && <p className="text-sm">{p.specialties}</p>}
         {editable && (
           <div className="flex flex-wrap gap-2">
             <button disabled={busy} className="ui-btn-secondary" onClick={() => setEditing(true)}>

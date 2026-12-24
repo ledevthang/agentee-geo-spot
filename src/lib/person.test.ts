@@ -408,7 +408,7 @@ test('V2 requires complete confirmed profiles, including after a draft edit', as
   assert.throws(() => requireRunnable(draft, []));
   await assert.rejects(generatePersonQuestions(draft));
   const incomplete = { ...long, person_profile: { ...long.person_profile!, specialties: '' } };
-  assert.throws(() => slots(incomplete));
+  assert.equal(slots(incomplete).find((q) => q.person_group === 'expertise')?.topic, long.industry);
   const ambiguous = await enrichPerson({ ...blank, person_version: 2, website_url: long.website_url }, [
     pageProfile(
       '<script type="application/ld+json">[{"@type":"Person","name":"Lưu Long","jobTitle":"CEO"},{"@type":"Person","name":"Lưu Long","jobTitle":"Bác sĩ"}]</script>',
@@ -800,10 +800,22 @@ test('Profile-first GEO shares brand classification, scoring, competitor metrics
 });
 
 import { PersonReview } from '../components/PersonReview';
-test('Personal profiles can be confirmed and run without market or positioning', async () => {
+test('Personal profiles can be confirmed and run with only a name and website', async () => {
   const config = await updateFields(
     { ...contextual, person_version: 3 },
-    { market: '  ', positioning: '' },
+    {
+      market: '  ',
+      positioning: '',
+      role: '',
+      industry: '',
+      specialties: '',
+      organization: '',
+      project: '',
+      aliases: '',
+      audience: '',
+      peers: '',
+      profiles: '',
+    },
   );
   const audit = {
     config,
@@ -820,7 +832,8 @@ test('Personal profiles can be confirmed and run without market or positioning',
       renderQuestions: () => null,
     }),
   );
-  for (const field of ['Thị trường', 'Định vị mong muốn']) {
+  assert.doesNotMatch(html, /Định vị mong muốn|Dùng gợi ý AI/);
+  for (const field of ['Thị trường', 'Lĩnh vực chính', 'Chức danh', 'Chuyên môn cụ thể']) {
     const label = html
       .split('<label')
       .find((part) => part.includes(field))
@@ -846,5 +859,6 @@ test('Personal profiles can be confirmed and run without market or positioning',
     },
   ]);
   requireRunnable(config, [qs[0]]);
-  assert.throws(() => requireProfile({ ...config, industry: '' }));
+  assert.ok(qs[0].text.includes(new URL(config.website_url).hostname.replace(/^www\./, '')));
+  assert.throws(() => requireProfile({ ...config, brand_name: '  ' }), /Họ và tên/);
 });
