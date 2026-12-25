@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { canReviewBusiness, businessFields, type BusinessFields } from '../lib/businessProfile';
 import type { AuditRun } from '../types/audit';
 
@@ -20,10 +20,12 @@ const inputs: [keyof BusinessFields, string, string, boolean?][] = [
 
 export function BusinessSummary({
   audit,
+  children,
   onEdit,
   busy,
 }: {
   audit: AuditRun;
+  children?: ReactNode;
   onEdit?: () => void;
   busy?: boolean;
 }) {
@@ -59,6 +61,7 @@ export function BusinessSummary({
         </summary>
         <div className="mt-3">{details(inputs.slice(4))}</div>
       </details>
+      {children}
     </section>
   );
 }
@@ -81,7 +84,19 @@ export function BusinessReview({
   const current = businessFields(audit.config);
   const editable = canReviewBusiness(audit);
   const pending = editable && audit.status === 'awaiting_profile';
-  if (!editable || (!pending && !editing)) {
+  async function save(values: BusinessFields) {
+    if (busy) return;
+    setError('');
+    try {
+      await submit(values);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể lưu hồ sơ.');
+    }
+  }
+  if (!editable || !editing) {
+    const missing = inputs
+      .filter(([key, , , required]) => required && !current[key]?.trim())
+      .map(([, label]) => label);
     return (
       <BusinessSummary
         audit={audit}
@@ -91,7 +106,30 @@ export function BusinessReview({
           setError('');
           setEditing(true);
         }}
-      />
+      >
+        {pending && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
+            <p className="text-sm text-muted-ink">
+              {missing.length
+                ? 'Chọn “Chỉnh sửa thông tin” để bổ sung ' + missing.join(', ') + '.'
+                : 'AI chỉ tạo câu hỏi sau khi bạn xác nhận thông tin.'}
+            </p>
+            <button
+              type="button"
+              className="ui-btn-primary"
+              disabled={busy || !!missing.length}
+              onClick={() => void save(current)}
+            >
+              {busy ? 'Đang tạo câu hỏi…' : 'Xác nhận và tạo câu hỏi'}
+            </button>
+            {error && (
+              <p role="alert" className="w-full text-sm text-red-700">
+                {error}
+              </p>
+            )}
+          </div>
+        )}
+      </BusinessSummary>
     );
   }
   return (
@@ -99,15 +137,9 @@ export function BusinessReview({
       <h2 className="font-semibold">Thông tin website</h2>
       <p className="mb-4 break-words text-sm text-muted-ink">{audit.config.website_url}</p>
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          if (busy) return;
-          setError('');
-          try {
-            await submit(fields);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'Không thể lưu hồ sơ.');
-          }
+          void save(fields);
         }}
       >
         {pending && (
@@ -146,16 +178,17 @@ export function BusinessReview({
           </p>
         )}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
-          {!pending && (
-            <button
-              type="button"
-              className="ui-btn-secondary"
-              disabled={busy}
-              onClick={() => setEditing(false)}
-            >
-              Hủy
-            </button>
-          )}
+          <button
+            type="button"
+            className="ui-btn-secondary"
+            disabled={busy}
+            onClick={() => {
+              setError('');
+              setEditing(false);
+            }}
+          >
+            Hủy
+          </button>
           <button className="ui-btn-primary" disabled={busy}>
             {busy ? 'Đang tạo câu hỏi…' : pending ? 'Xác nhận và tạo câu hỏi' : 'Lưu và tạo lại câu hỏi'}
           </button>
