@@ -93,7 +93,7 @@ test('business review only applies before collection on interactive audits',()=>
 
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BusinessReview } from '../components/BusinessReview';
+import { BusinessReview, BusinessSummary } from '../components/BusinessReview';
 
 test('website information is confirmed inline before generation and read-only after measurement', () => {
   const config = {
@@ -119,4 +119,22 @@ test('website information is confirmed inline before generation and read-only af
   assert.doesNotMatch(pending, /<dialog|Hủy/);
   assert.match(render('done'), /Marketing/);
   assert.doesNotMatch(render('done'), /Chỉnh sửa thông tin/);
+});
+
+test('overview shows the saved website profile without opening a form or generating questions', () => {
+  const config = {
+    entity_type: 'business', brand_name: 'Example', website_url: 'https://example.org',
+    market: 'Malaysia – English', industry: 'Training', brand_aliases: ['Example Academy'],
+    business_profile: { services: 'SEO', audience: 'SMEs' }, competitors: ['Other Academy'],
+    owned_products: ['Example Learn'],
+  };
+  for (const status of ['awaiting_profile', 'awaiting_approval', 'done']) {
+    const audit = { config, status, responses: [] } as unknown as AuditRun;
+    const markup = renderToStaticMarkup(createElement(BusinessSummary, { audit }));
+    for (const value of Object.values(businessFields(audit.config))) assert.ok(markup.includes(value));
+    assert.ok(markup.includes(config.website_url));
+    assert.doesNotMatch(markup, /<form|<button|<dialog/);
+    const person = { ...audit, config: { ...audit.config, entity_type: 'person' as const } };
+    assert.equal(renderToStaticMarkup(createElement(BusinessSummary, { audit: person })), '');
+  }
 });

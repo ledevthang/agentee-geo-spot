@@ -1,3 +1,4 @@
+import { BusinessSummary } from './BusinessReview';
 import {usesPersonalReport} from '../lib/person';
 import {PersonDetails} from './PersonReport';
 import {dimensions,personV2Dimensions} from '../lib/person';
@@ -180,6 +181,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
   if (!technical && !scores && !person) {
     return (
       <div className="space-y-6">
+        <BusinessSummary key={audit.id} audit={audit} />
         <div className="ui-feature-card">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline-soft pb-4">
             <div>
@@ -271,6 +273,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
 
   return (
     <div className="space-y-6">
+      <BusinessSummary key={audit.id} audit={audit} />
       {/* Hero + KPI */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-12" aria-label="Chỉ số GEO">
         <div className="relative overflow-hidden rounded-feature bg-brand p-7 text-white lg:col-span-5">
