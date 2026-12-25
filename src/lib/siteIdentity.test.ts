@@ -117,7 +117,11 @@ test('website information is confirmed inline before generation and read-only af
   assert.match(pending, /Chỉnh sửa thông tin/);
   const edit = render('awaiting_profile', true);
   assert.match(edit, /<form/);
-  assert.match(edit, /<textarea/);
+  assert.equal(edit.match(/<textarea/g)?.length, 9);
+  assert.match(edit, /rows="5" name="services"/);
+  assert.match(edit, /rows="5" name="audience"/);
+  assert.doesNotMatch(pending, /<details|<summary/);
+  assert.equal(pending.match(/<dd /g)?.length, 9);
   assert.match(edit, /Hủy/);
   assert.match(edit, /Xác nhận và tạo câu hỏi/);
   config.industry = '';
@@ -144,7 +148,7 @@ test('overview shows the saved website profile without opening a form or generat
     const markup = renderToStaticMarkup(createElement(BusinessSummary, { audit }));
     for (const value of Object.values(businessFields(audit.config))) assert.ok(markup.includes(value));
     assert.ok(markup.includes(config.website_url));
-    assert.doesNotMatch(markup, /<form|<button|<dialog/);
+    assert.doesNotMatch(markup, /<form|<button|<dialog|<details|<summary/);
     const person = { ...audit, config: { ...audit.config, entity_type: 'person' as const } };
     assert.equal(renderToStaticMarkup(createElement(BusinessSummary, { audit: person })), '');
   }
