@@ -95,7 +95,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { BusinessReview } from '../components/BusinessReview';
 
-test('website information is inline, optional and read-only after measurement', () => {
+test('website information is confirmed inline before generation and read-only after measurement', () => {
   const config = {
     entity_type: 'business', brand_name: 'Example', website_url: 'https://example.org',
     market: 'Việt Nam – Tiếng Việt', industry: 'Marketing', brand_aliases: [], competitors: [],
@@ -103,7 +103,7 @@ test('website information is inline, optional and read-only after measurement', 
   function render(status: AuditRun['status'], editing = false) {
     const audit = { config, status, responses: [] } as unknown as AuditRun;
     return renderToStaticMarkup(createElement(BusinessReview, {
-      audit, busy: false, editing, setEditing: () => {}, submit: async () => {}, generate: async () => {},
+      audit, busy: false, editing, setEditing: () => {}, submit: async () => {},
     }));
   }
   const view = render('awaiting_approval');
@@ -112,7 +112,11 @@ test('website information is inline, optional and read-only after measurement', 
   assert.match(view, /Chỉnh sửa thông tin/);
   assert.doesNotMatch(view, /<dialog|<form|Xác nhận/);
   assert.match(render('awaiting_approval', true), /Lưu và tạo lại câu hỏi/);
-  assert.match(render('awaiting_profile'), /Tạo câu hỏi/);
+  const pending = render('awaiting_profile');
+  assert.match(pending, /<form/);
+  assert.match(pending, /Xác nhận và tạo câu hỏi/);
+  assert.match(pending, /Marketing/);
+  assert.doesNotMatch(pending, /<dialog|Hủy/);
   assert.match(render('done'), /Marketing/);
   assert.doesNotMatch(render('done'), /Chỉnh sửa thông tin/);
 });

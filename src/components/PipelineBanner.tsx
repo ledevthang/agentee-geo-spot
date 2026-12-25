@@ -58,7 +58,7 @@ export function PipelineBanner({
 
   const profileOnly=audit.config.entity_type==='person'&&(audit.config.person_version!==3||!audit.config.person_profile?.confirmed)
   const steps = audit.status === 'awaiting_profile'
-    ? STEPS.map(step => step.key === 'questions' ? { ...step, label: audit.config.entity_type === 'person' ? 'Xác nhận hồ sơ' : 'Tạo câu hỏi' } : step)
+    ? STEPS.map(step => step.key === 'questions' ? { ...step, label: 'Xác nhận hồ sơ' } : step)
     : STEPS;
   const currentIdx = getStepIndex(audit.status);
   const approvedCount = audit.questions.filter((q) => q.approved).length;
@@ -128,7 +128,7 @@ export function PipelineBanner({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {audit.status==='awaiting_profile'&&<button className="ui-btn-primary" onClick={onGoToQuestions}>{audit.config.entity_type === 'person' ? 'Hoàn thiện hồ sơ' : 'Mở tab Câu hỏi'}</button>}
+          {audit.status==='awaiting_profile'&&<button className="ui-btn-primary" onClick={onGoToQuestions}>Hoàn thiện hồ sơ</button>}
           {audit.status === 'awaiting_approval' && (
             <>
               <button type="button" onClick={onGoToQuestions} className="ui-btn-secondary px-3.5 py-2">
@@ -186,9 +186,7 @@ export function PipelineBanner({
           ) : isRunning ? (
             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-blue" />
           ) : null}
-          <span>{audit.error_message || googleModeFailure(audit) || (audit.status === 'awaiting_profile' && audit.config.entity_type !== 'person'
-            ? 'Mở tab Câu hỏi để tạo câu hỏi từ thông tin website hoặc chỉnh sửa thông tin trước.'
-            : audit.progress_message)}</span>
+          <span>{audit.error_message || googleModeFailure(audit) || audit.progress_message}</span>
         </div>
       )}
     </div>

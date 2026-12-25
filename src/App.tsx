@@ -326,7 +326,7 @@ export default function App() {
     setSelectedId(data.audit.id);
     applyAudit(data.audit);
     setNewAuditPrefillUrl('');
-    setActiveTab(input.entity_type==='person'?'questions':'progress');
+    setActiveTab('questions');
     showToast(input.entity_type==='person'?'Đã tạo phiên đánh giá nhân hiệu.':'Đã tạo phiên đánh giá. Đang đọc dữ liệu website...');
   };
 
@@ -435,7 +435,7 @@ export default function App() {
       const data = await parseApiJson<{ audit?: AuditRun; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Không sinh lại được câu hỏi.');
       if (data.audit) applyAudit(data.audit);
-      if(fields || activeAudit.status === 'awaiting_profile') await fetchListAndHealth();
+      if(fields) await fetchListAndHealth();
       showToast(data.audit?.status==='crawling'?'Đang quét website và tạo lại bộ câu hỏi.':'Đã sinh lại bộ câu hỏi.');
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Lỗi sinh câu hỏi.');
@@ -939,9 +939,8 @@ export default function App() {
               )}
 
               {activeTab === 'questions' && activeAudit.config.entity_type !== 'person' && (
-                <BusinessReview key={activeAudit.id} audit={activeAudit} busy={!!busyAction}
+                <BusinessReview key={activeAudit.id + activeAudit.status} audit={activeAudit} busy={!!busyAction}
                   editing={editingBusiness} setEditing={setEditingBusiness}
-                  generate={() => handleRegenerateQuestions()}
                   submit={async (fields: BusinessFields) => {
                     setBusyAction('business-profile');
                     try {

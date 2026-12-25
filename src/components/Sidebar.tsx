@@ -106,7 +106,7 @@ function AuditRow({
             </div>
             <div className="mt-0.5 flex items-center gap-1.5">
               <span className={`ui-pill ${statusTone(audit.status)}`}>
-                {audit.status === 'awaiting_profile' && audit.config.entity_type !== 'person' ? 'Chờ tạo câu hỏi' : STATUS_TEXT[audit.status] ?? audit.status}
+                {STATUS_TEXT[audit.status] ?? audit.status}
               </span>
               {audit.is_sample && <span className="ui-pill bg-surface text-slate-ink">Mẫu</span>}
             </div>
@@ -270,7 +270,7 @@ export function Sidebar({
                           </div>
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             <span className={`ui-pill ${statusTone(brand.latest.status)}`}>
-                              {brand.latest.status === 'awaiting_profile' && brand.latest.config.entity_type !== 'person' ? 'Chờ tạo câu hỏi' : STATUS_TEXT[brand.latest.status] ?? brand.latest.status}
+                              {STATUS_TEXT[brand.latest.status] ?? brand.latest.status}
                             </span>
                             <span className="text-[10px] text-muted-ink">
                               Lần cuối {formatDate(brand.latestCompleted?.last_measured_at ?? brand.lastAuditAt)}

@@ -188,7 +188,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
                 Khung báo cáo đánh giá GEO cho {config.brand_name}
               </h2>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-ink">
-                {audit.status==='awaiting_profile'?'Mở tab Câu hỏi để xem thông tin website và tạo câu hỏi.':'Hệ thống đang đọc website để nhận diện hồ sơ. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.'}
+                {audit.status==='awaiting_profile'?'Mở tab Câu hỏi để xác nhận thông tin website.':'Hệ thống đang đọc website để nhận diện hồ sơ. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.'}
               </p>
             </div>
             <button type="button" onClick={() => onNavigateTab('questions')} className="ui-btn-secondary">
@@ -296,7 +296,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               {scores ? `${scores.valid_responses_count} lượt trả lời hợp lệ` : 'Chờ kết quả đánh giá'}
             </div>
             <p className="mt-3 max-w-sm text-[13px] font-medium leading-relaxed text-white/85">
-              {audit.status==='awaiting_profile'?(person?'Xác nhận hồ sơ trước khi tạo câu hỏi.':'Mở tab Câu hỏi để tạo bộ câu hỏi từ thông tin website.'):person&&!scores?'Duyệt bộ câu hỏi để bắt đầu đo mức độ hiện diện của bạn trên AI.':verdict}
+              {audit.status==='awaiting_profile'?(person?'Xác nhận hồ sơ trước khi tạo câu hỏi.':'Mở tab Câu hỏi để xác nhận thông tin website.'):person&&!scores?'Duyệt bộ câu hỏi để bắt đầu đo mức độ hiện diện của bạn trên AI.':verdict}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px] text-white/50">
               <Clock3 className="h-3 w-3" />

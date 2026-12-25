@@ -24,20 +24,18 @@ export function BusinessReview({
   editing,
   setEditing,
   submit,
-  generate,
 }: {
   audit: AuditRun;
   busy: boolean;
   editing: boolean;
   setEditing: (next: boolean) => void;
   submit: (fields: BusinessFields) => Promise<void>;
-  generate: () => Promise<void>;
 }) {
   const [fields, setFields] = useState(() => businessFields(audit.config));
   const [error, setError] = useState('');
   const current = businessFields(audit.config);
   const editable = canReviewBusiness(audit);
-  const legacy = editable && audit.status === 'awaiting_profile';
+  const pending = editable && audit.status === 'awaiting_profile';
   const details = (items: typeof inputs) => (
     <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {items.map(([key, label]) => (
@@ -55,7 +53,7 @@ export function BusinessReview({
           <h2 className="font-semibold">Thông tin website</h2>
           <p className="break-words text-sm text-muted-ink">{audit.config.website_url}</p>
         </div>
-        {editable && !editing && (
+        {editable && !pending && !editing && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -69,20 +67,10 @@ export function BusinessReview({
             >
               Chỉnh sửa thông tin
             </button>
-            {legacy && (
-              <button
-                type="button"
-                disabled={busy}
-                className="ui-btn-primary"
-                onClick={() => void generate()}
-              >
-                {busy ? 'Đang tạo câu hỏi…' : 'Tạo câu hỏi'}
-              </button>
-            )}
           </div>
         )}
       </div>
-      {editing && editable ? (
+      {(pending || editing) && editable ? (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -95,6 +83,7 @@ export function BusinessReview({
             }
           }}
         >
+          {pending && <p className="mb-4 text-sm">Kiểm tra và chỉnh sửa thông tin nhận diện từ website. AI chỉ tạo câu hỏi sau khi bạn xác nhận.</p>}
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {inputs.map(([key, label, hint, required]) => (
               <label key={key} className="text-sm font-medium">
@@ -114,7 +103,7 @@ export function BusinessReview({
             ))}
           </fieldset>
           <p className="mt-4 text-sm text-muted-ink">Các mục có dấu * là bắt buộc.</p>
-          {!legacy && (
+          {!pending && (
             <p className="mt-2 rounded-card bg-yellow-light p-3 text-sm text-[#746019]">
               Khi lưu, bộ câu hỏi mới sẽ thay thế toàn bộ câu hỏi hiện tại, kể cả các câu đã chỉnh sửa.
             </p>
@@ -125,16 +114,16 @@ export function BusinessReview({
             </p>
           )}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <button
+            {!pending && <button
               type="button"
               className="ui-btn-secondary"
               disabled={busy}
               onClick={() => setEditing(false)}
             >
               Hủy
-            </button>
+            </button>}
             <button className="ui-btn-primary" disabled={busy}>
-              {busy ? 'Đang tạo câu hỏi…' : legacy ? 'Lưu và tạo câu hỏi' : 'Lưu và tạo lại câu hỏi'}
+              {busy ? 'Đang tạo câu hỏi…' : pending ? 'Xác nhận và tạo câu hỏi' : 'Lưu và tạo lại câu hỏi'}
             </button>
           </div>
         </form>
