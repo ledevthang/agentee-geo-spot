@@ -922,7 +922,7 @@ async function startServer() {
     const run = requireAudit(req, res);
     if (!run) return;
     if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile')) {
-      res.status(400).json({error:'Vui lòng xác nhận hồ sơ doanh nghiệp trước.'}); return;
+      res.status(400).json({error:'Chưa có câu hỏi. Vui lòng kiểm tra tab Câu hỏi.'}); return;
     }
     const incoming = (req.body as { questions?: AuditQuestion[] }).questions;
     if (!Array.isArray(incoming)) {
@@ -1046,7 +1046,7 @@ async function startServer() {
     const run = requireAudit(req, res);
     if (!run) return;
     if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile')) {
-      res.status(400).json({error:'Vui lòng xác nhận hồ sơ doanh nghiệp trước.'}); return;
+      res.status(400).json({error:'Chưa có câu hỏi. Vui lòng kiểm tra tab Câu hỏi.'}); return;
     }
     try{requireRunnable(run.config,run.questions);}catch(err){res.status(400).json({error:(err as Error).message});return;}
     const approvedCount = run.questions.filter((q) => q.approved).length;

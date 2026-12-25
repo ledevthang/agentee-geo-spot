@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { businessFields, type BusinessFields } from '../lib/businessProfile';
+import { useState } from 'react';
+import { canReviewBusiness, businessFields, type BusinessFields } from '../lib/businessProfile';
 import type { AuditRun } from '../types/audit';
 
 const inputs: [keyof BusinessFields, string, string, boolean?][] = [
@@ -20,102 +20,135 @@ const inputs: [keyof BusinessFields, string, string, boolean?][] = [
 
 export function BusinessReview({
   audit,
-  close,
+  busy,
+  editing,
+  setEditing,
   submit,
+  generate,
 }: {
   audit: AuditRun;
-  close: () => void;
+  busy: boolean;
+  editing: boolean;
+  setEditing: (next: boolean) => void;
   submit: (fields: BusinessFields) => Promise<void>;
+  generate: () => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [fields, setFields] = useState(() => businessFields(audit.config));
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const editing = audit.questions.length > 0;
-  useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="business-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-      className="m-auto w-[min(44rem,94vw)] max-h-[90dvh] rounded-feature bg-surface text-ink shadow-2xl backdrop:bg-black/40"
-    >
-      <form
-        className="p-5 sm:p-7"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (
-            busy ||
-            (editing &&
-              !window.confirm(
-                'Bộ câu hỏi mới sẽ thay thế toàn bộ câu hỏi hiện tại, kể cả các chỉnh sửa. Tiếp tục?',
-              ))
-          )
-            return;
-          setBusy(true);
-          setError('');
-          try {
-            await submit(fields);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'Không thể lưu hồ sơ.');
-            setBusy(false);
-          }
-        }}
-      >
-        <h2 id="business-title" className="text-xl font-semibold">
-          {editing ? 'Chỉnh sửa' : 'Xác nhận'} hồ sơ doanh nghiệp
-        </h2>
-        <p className="mt-2 text-sm text-muted-ink break-words">{audit.config.website_url}</p>
-        <p className="mt-2 text-sm">
-          Kiểm tra thông tin nhận diện từ website. AI sẽ dùng hồ sơ này để tạo câu hỏi. Các mục có dấu *
-          là bắt buộc.
-        </p>
-        <fieldset disabled={busy} className="my-5 grid gap-4 sm:grid-cols-2">
-          {inputs.map(([key, label, hint, required]) => (
-            <label
-              key={key}
-              className={'text-sm font-medium ' + (key === 'owned_products' ? 'sm:col-span-2' : '')}
-            >
-              {label}
-              {required ? ' *' : ''}
-              <textarea
-                rows={['services', 'audience', 'industry'].includes(key) ? 2 : 1}
-                name={key}
-                required={required}
-                maxLength={1500}
-                className="ui-input mt-1 h-auto min-h-11 w-full py-2 font-normal"
-                placeholder={hint}
-                value={fields[key]}
-                onChange={(e) => setFields({ ...fields, [key]: e.target.value })}
-              />
-            </label>
-          ))}
-        </fieldset>
-        {error && (
-          <p role="alert" className="mb-3 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="ui-btn-secondary" onClick={close} disabled={busy}>
-            {editing ? 'Hủy' : 'Để sau'}
-          </button>
-          <button className="ui-btn-primary" disabled={busy}>
-            {busy
-              ? 'Đang chuẩn bị câu hỏi…'
-              : editing
-                ? 'Lưu và tạo lại câu hỏi'
-                : 'Xác nhận và tạo câu hỏi'}
-          </button>
+  const current = businessFields(audit.config);
+  const editable = canReviewBusiness(audit);
+  const legacy = editable && audit.status === 'awaiting_profile';
+  const details = (items: typeof inputs) => (
+    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      {items.map(([key, label]) => (
+        <div key={key} className="min-w-0">
+          <dt className="text-xs text-muted-ink">{label}</dt>
+          <dd className="mt-1 break-words text-sm font-medium">{current[key] || 'Chưa có thông tin'}</dd>
         </div>
-      </form>
-    </dialog>
+      ))}
+    </dl>
+  );
+  return (
+    <section aria-label="Thông tin website" className="ui-card mb-5 p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold">Thông tin website</h2>
+          <p className="break-words text-sm text-muted-ink">{audit.config.website_url}</p>
+        </div>
+        {editable && !editing && (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              className="ui-btn-secondary"
+              onClick={() => {
+                setFields(current);
+                setError('');
+                setEditing(true);
+              }}
+            >
+              Chỉnh sửa thông tin
+            </button>
+            {legacy && (
+              <button
+                type="button"
+                disabled={busy}
+                className="ui-btn-primary"
+                onClick={() => void generate()}
+              >
+                {busy ? 'Đang tạo câu hỏi…' : 'Tạo câu hỏi'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {editing && editable ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            setError('');
+            try {
+              await submit(fields);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Không thể lưu hồ sơ.');
+            }
+          }}
+        >
+          <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {inputs.map(([key, label, hint, required]) => (
+              <label key={key} className="text-sm font-medium">
+                {label}
+                {required ? ' *' : ''}
+                <textarea
+                  rows={2}
+                  name={key}
+                  required={required}
+                  maxLength={1500}
+                  className="ui-input mt-1 h-auto w-full py-2 font-normal"
+                  placeholder={hint}
+                  value={fields[key]}
+                  onChange={(e) => setFields({ ...fields, [key]: e.target.value })}
+                />
+              </label>
+            ))}
+          </fieldset>
+          <p className="mt-4 text-sm text-muted-ink">Các mục có dấu * là bắt buộc.</p>
+          {!legacy && (
+            <p className="mt-2 rounded-card bg-yellow-light p-3 text-sm text-[#746019]">
+              Khi lưu, bộ câu hỏi mới sẽ thay thế toàn bộ câu hỏi hiện tại, kể cả các câu đã chỉnh sửa.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              className="ui-btn-secondary"
+              disabled={busy}
+              onClick={() => setEditing(false)}
+            >
+              Hủy
+            </button>
+            <button className="ui-btn-primary" disabled={busy}>
+              {busy ? 'Đang tạo câu hỏi…' : legacy ? 'Lưu và tạo câu hỏi' : 'Lưu và tạo lại câu hỏi'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          {details(inputs.slice(0, 4))}
+          <details className="mt-4 border-t border-hairline pt-3">
+            <summary className="cursor-pointer text-sm font-medium text-brand-dark">
+              Sản phẩm, khách hàng, đối thủ và tên gọi khác
+            </summary>
+            <div className="mt-3">{details(inputs.slice(4))}</div>
+          </details>
+        </>
+      )}
+    </section>
   );
 }

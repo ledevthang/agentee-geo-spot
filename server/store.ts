@@ -445,19 +445,12 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
       if ((!r.config.business_type || r.config.business_type === 'other') && identity.business_type) {
         r.config.business_type = identity.business_type;
       }
-      r.progress_message = `Đã nhận diện ${identity.brand_name} · ${r.config.market}.`;
-    });
-
-    if (run.source !== 'sitemate') {
-      auditStore.update(auditId, r => {
+      if (run.source !== 'sitemate') {
         r.config.business_profile = { services: identity.services ?? '', audience: identity.audience ?? '' };
         if (!r.config.competitors.length) r.config.competitors = identity.competitors ?? [];
-        r.status = 'awaiting_profile';
-        r.questions = [];
-        r.progress_message = 'Kiểm tra và xác nhận hồ sơ doanh nghiệp trước khi tạo câu hỏi.';
-      });
-      return;
-    }
+      }
+      r.progress_message = `Đã nhận diện ${identity.brand_name} · ${r.config.market}. Đang tạo câu hỏi...`;
+    });
 
     // D3-5/D5-2 are brand-dependent: the first crawl may have used a domain
     // label ("Twendeesoft") before the canonical brand ("Twendee") was known.
@@ -759,7 +752,7 @@ export async function reviewBusiness(run: AuditRun, fields: unknown, revision: u
       r.questions = questions;
       r.status = 'awaiting_approval';
       r.error_message = undefined;
-      r.progress_message = 'Đã xác nhận hồ sơ. Hãy rà soát bộ câu hỏi trước khi chạy.';
+      r.progress_message = 'Đã cập nhật thông tin website. Hãy rà soát bộ câu hỏi trước khi chạy.';
     });
   } finally {
     reviewing.delete(run.id);
@@ -770,8 +763,10 @@ export async function executeRegenerateQuestions(auditId: string, fields?:unknow
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
-  if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile' || reviewing.has(run.id)))
-    throw new Error('Vui lòng xác nhận hồ sơ doanh nghiệp trước.');
+  // Existing drafts from the former confirmation step can use their detected profile as-is.
+  const legacyDraft = run.status === 'awaiting_profile' && canReviewBusiness(run);
+  if (run.config.entity_type !== 'person' && ((!run.questions.length && !legacyDraft) || reviewing.has(run.id)))
+    throw new Error('Hệ thống đang xử lý hồ sơ. Vui lòng thử lại sau.');
   if(run.config.person_version){
     if(fields!==undefined)throw new Error('Hãy xác nhận hồ sơ trước.');
     return (await updatePersonV2(run,'generate')).questions;
@@ -806,7 +801,7 @@ export async function executeRegenerateQuestions(auditId: string, fields?:unknow
   auditStore.update(auditId, (r) => {
     if (r.updated_at !== revision) throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
     r.questions = questions;
-    if (r.status === 'questions_ready' || r.status === 'created') {
+    if (legacyDraft || r.status === 'questions_ready' || r.status === 'created') {
       r.status = 'awaiting_approval';
     }
     r.progress_message = `Đã tạo mới ${questions.length} câu hỏi. Vui lòng duyệt trước khi chạy.`;

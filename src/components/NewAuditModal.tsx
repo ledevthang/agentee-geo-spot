@@ -244,7 +244,7 @@ export function NewAuditModal({
               Đo mức độ hiện diện của bạn trên AI Search.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-white/65">
-              {person ? 'Xác nhận hồ sơ cá nhân để đánh giá thương hiệu của bạn trên AI Search.' : 'GEOSpot đọc website để bạn kiểm tra và xác nhận hồ sơ doanh nghiệp trước khi tạo câu hỏi.'}
+              {person ? 'Xác nhận hồ sơ cá nhân để đánh giá thương hiệu của bạn trên AI Search.' : 'GEOSpot tự nhận diện thông tin website và tạo bộ câu hỏi. Bạn có thể chỉnh sửa thông tin trong tab Câu hỏi.'}
             </p>
 
             <div className="mt-8 space-y-3">
@@ -531,6 +531,7 @@ export function NewAuditModal({
                     'Nhập URL website',
                     ...(person?['Xác nhận hồ sơ nhân hiệu']:[]),
                     'Đọc website & chấm điểm kỹ thuật',
+                    'Tạo và duyệt câu hỏi',
                     'Hỏi AI & thu thập câu trả lời',
                     'Chấm điểm & phân tích',
                     'Kế hoạch hành động & báo cáo',

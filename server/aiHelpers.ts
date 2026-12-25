@@ -168,6 +168,7 @@ export function buildQuestionsCacheKey(input: QuestionsCacheInput): string {
   // even if they ever converge on the same question count.
   const normalized = {
     v: 'qcache-v3',
+    businessProfile: input.businessProfile,
     level: input.level.trim().toLowerCase(),
     websiteUrl: input.websiteUrl.trim().toLowerCase(),
     brandName: input.brandName.trim().toLowerCase(),
@@ -193,6 +194,7 @@ export function buildQuestionsCacheKey(input: QuestionsCacheInput): string {
 }
 
 export interface QuestionsCacheInput {
+  businessProfile?: {services: string; audience: string};
   level: string;
   websiteUrl: string;
   brandName: string;

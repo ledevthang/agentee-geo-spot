@@ -1,5 +1,5 @@
 import { BusinessReview } from './components/BusinessReview';
-import { canReviewBusiness, type BusinessFields } from './lib/businessProfile';
+import { type BusinessFields } from './lib/businessProfile';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileText, Loader2, LogOut, Menu, Plus, Settings, Shield, Wallet } from 'lucide-react';
 import {PersonReview} from './components/PersonReview';
@@ -75,11 +75,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeAudit, setActiveAudit] = useState<AuditRun | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => (getAuditIdFromPath() ? 'overview' : 'progress'));
-  const [reviewId, setReviewId] = useState<string | null>(null);
-  const openQuestions = () => {
-    setActiveTab('questions');
-    if (activeAudit?.status === 'awaiting_profile' && canReviewBusiness(activeAudit)) setReviewId(activeAudit.id);
-  };
+  const [editingBusiness, setEditingBusiness] = useState(false);
+  useEffect(() => setEditingBusiness(false), [selectedId, activeTab]);
+  const openQuestions = () => setActiveTab('questions');
   const person = usesPersonalReport(activeAudit?.config);
   const profileFlow=!!activeAudit?.config.person_version;
   const v2=activeAudit?.config.person_version===2;
@@ -302,10 +300,6 @@ export default function App() {
       return;
     }
     const previous = lastAuditStatusRef.current;
-    if (activeAudit.status === 'awaiting_profile' && canReviewBusiness(activeAudit) &&
-        (previous?.id !== activeAudit.id || previous.status !== activeAudit.status)) {
-      setReviewId(activeAudit.id);
-    }
     if (
       previous &&
       previous.id === activeAudit.id &&
@@ -441,7 +435,7 @@ export default function App() {
       const data = await parseApiJson<{ audit?: AuditRun; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || 'Không sinh lại được câu hỏi.');
       if (data.audit) applyAudit(data.audit);
-      if(fields) await fetchListAndHealth();
+      if(fields || activeAudit.status === 'awaiting_profile') await fetchListAndHealth();
       showToast(data.audit?.status==='crawling'?'Đang quét website và tạo lại bộ câu hỏi.':'Đã sinh lại bộ câu hỏi.');
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : 'Lỗi sinh câu hỏi.');
@@ -911,12 +905,6 @@ export default function App() {
                     {AUDIT_LEVELS[activeAudit.config.audit_level].label}
                   </span>
                 )}
-                {canReviewBusiness(activeAudit) && (
-                  <button type="button" className="ui-btn-secondary text-xs" disabled={!!busyAction}
-                    onClick={() => setReviewId(activeAudit.id)}>
-                    {activeAudit.status === 'awaiting_profile' ? 'Xác nhận thông tin' : 'Chỉnh sửa thông tin'}
-                  </button>
-                )}
                 {activeAudit.is_sample && (
                   <span className="ui-pill bg-teal-light text-brand-dark">Dữ liệu mẫu</span>
                 )}
@@ -928,7 +916,7 @@ export default function App() {
                 onRunCollection={handleRunCollection}
                 onResumeCollection={handleResumeCollection}
                 onRetryCrawl={!activeAudit.responses.length && (activeAudit.config.person_version === 3 || (!person && !activeAudit.questions.length)) ? () => personUpdate(activeAudit.id, 'crawl') : handleRecrawl}
-                busyAction={busyAction}
+                busyAction={editingBusiness ? 'business-profile' : busyAction}
               />
 
               <div id="workspace-panel" role="tabpanel" aria-label="Nội dung tab đang chọn">
@@ -950,9 +938,28 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'questions' && (activeAudit.config.entity_type !== 'person' && !activeAudit.questions.length ? (
-                <div className="ui-card p-5 text-sm">Bộ câu hỏi sẽ xuất hiện tại đây sau khi bạn xác nhận hồ sơ doanh nghiệp.</div>
-              ) : profileFlow ? (
+              {activeTab === 'questions' && activeAudit.config.entity_type !== 'person' && (
+                <BusinessReview key={activeAudit.id} audit={activeAudit} busy={!!busyAction}
+                  editing={editingBusiness} setEditing={setEditingBusiness}
+                  generate={() => handleRegenerateQuestions()}
+                  submit={async (fields: BusinessFields) => {
+                    setBusyAction('business-profile');
+                    try {
+                      const res = await fetch(apiUrl(`/api/audits/${activeAudit.id}/questions/generate`), {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({business_fields: fields, revision: activeAudit.updated_at}),
+                      });
+                      const data = await parseApiJson<{audit?: AuditRun; error?: string}>(res);
+                      if (!res.ok || !data.audit) throw new Error(data.error || 'Không thể tạo câu hỏi.');
+                      applyAudit(data.audit);
+                      setEditingBusiness(false);
+                      void fetchListAndHealth();
+                    } finally {
+                      setBusyAction(null);
+                    }
+                  }} />
+              )}
+              {activeTab === 'questions' && (activeAudit.config.entity_type === 'person' || activeAudit.questions.length > 0) && (profileFlow ? (
                 <PersonReview key={activeAudit.id+activeAudit.updated_at} audit={activeAudit}
                   busy={!!busyAction}
                   submit={(path,body)=>personUpdate(activeAudit.id,path,body)}
@@ -962,7 +969,9 @@ export default function App() {
                     onRegenerateOne={id=>personUpdate(activeAudit.id,'questions/'+id+'/regenerate')} />}
                 />
               ) : (
-                <QuestionsTab key={activeAudit.id} audit={activeAudit} {...questionProps} />
+                <div hidden={editingBusiness}>
+                  <QuestionsTab key={activeAudit.id} audit={activeAudit} {...questionProps} />
+                </div>
               ))}
 
               {activeTab === 'evidence' && (
@@ -989,21 +998,6 @@ export default function App() {
         </main>
       </div>
 
-      {activeAudit && reviewId === activeAudit.id && canReviewBusiness(activeAudit) && (
-        <BusinessReview key={activeAudit.id} audit={activeAudit} close={() => setReviewId(null)}
-          submit={async (fields: BusinessFields) => {
-            const res = await fetch(apiUrl(`/api/audits/${activeAudit.id}/questions/generate`), {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({business_fields: fields, revision: activeAudit.updated_at}),
-            });
-            const data = await parseApiJson<{audit?: AuditRun; error?: string}>(res);
-            if (!res.ok || !data.audit) throw new Error(data.error || 'Không thể tạo câu hỏi.');
-            applyAudit(data.audit);
-            setReviewId(null);
-            setActiveTab('questions');
-            void fetchListAndHealth();
-          }} />
-      )}
       <NewAuditModal
         open={newModalOpen}
         capabilities={capabilities}

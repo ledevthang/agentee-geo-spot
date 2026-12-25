@@ -90,3 +90,29 @@ test('business review only applies before collection on interactive audits',()=>
  assert.ok(!canReviewBusiness({...run,status:'collecting'}));
  assert.ok(!canReviewBusiness({...run,responses:[{} as AuditRun['responses'][number]]}));
 });
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BusinessReview } from '../components/BusinessReview';
+
+test('website information is inline, optional and read-only after measurement', () => {
+  const config = {
+    entity_type: 'business', brand_name: 'Example', website_url: 'https://example.org',
+    market: 'Việt Nam – Tiếng Việt', industry: 'Marketing', brand_aliases: [], competitors: [],
+  };
+  function render(status: AuditRun['status'], editing = false) {
+    const audit = { config, status, responses: [] } as unknown as AuditRun;
+    return renderToStaticMarkup(createElement(BusinessReview, {
+      audit, busy: false, editing, setEditing: () => {}, submit: async () => {}, generate: async () => {},
+    }));
+  }
+  const view = render('awaiting_approval');
+  assert.match(view, /example\.org/);
+  assert.match(view, /Marketing/);
+  assert.match(view, /Chỉnh sửa thông tin/);
+  assert.doesNotMatch(view, /<dialog|<form|Xác nhận/);
+  assert.match(render('awaiting_approval', true), /Lưu và tạo lại câu hỏi/);
+  assert.match(render('awaiting_profile'), /Tạo câu hỏi/);
+  assert.match(render('done'), /Marketing/);
+  assert.doesNotMatch(render('done'), /Chỉnh sửa thông tin/);
+});

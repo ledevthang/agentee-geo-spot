@@ -353,6 +353,10 @@ test('buildQuestionsCacheKey misses on changed brand, context, count or GBP data
     localBusiness: { name: 'Lisa Nguyen Beauty', rating: 5, reviews_count: 350 },
   };
   const key = buildQuestionsCacheKey(base);
+  const profile = {services: 'Training', audience: 'SMEs'};
+  const withProfile = buildQuestionsCacheKey({...base, businessProfile: profile});
+  assert.notEqual(key, withProfile);
+  assert.notEqual(withProfile, buildQuestionsCacheKey({...base, businessProfile: {...profile, audience: 'Students'}}));
   assert.equal(key.length, 64);
   assert.notEqual(
     key,

@@ -364,7 +364,7 @@ export function ProgressTab({ brand, selectedId, onSelectAudit, onCreateAudit,bu
                     <div className="text-[12px] font-semibold text-ink">{formatDateTime(audit.last_measured_at ?? audit.created_at)}</div>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                       <span className={`ui-pill ${statusTone(audit.status)}`}>
-                        {STATUS_TEXT[audit.status] ?? audit.status}
+                        {audit.status === 'awaiting_profile' && audit.config.entity_type !== 'person' ? 'Chờ tạo câu hỏi' : STATUS_TEXT[audit.status] ?? audit.status}
                       </span>
                       <span className="text-[10px] text-muted-ink">
                         {levelLabel(audit)} · {platformLabel(audit)}
