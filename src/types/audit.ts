@@ -564,6 +564,8 @@ export interface DetectedSiteIdentity {
 }
 
 export interface AuditRun {
+  /** Original website detection, retained independently of edits for this audit. */
+  detected_business?: import('../lib/businessProfile').BusinessFields;
   person_sites?: { url: string; readable: boolean; name: boolean; person_schema: boolean; same_as: string[]; role: boolean; organization: boolean }[];
   completed_actions?: string[];
   id: string;

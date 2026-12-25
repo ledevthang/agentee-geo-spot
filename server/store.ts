@@ -1,4 +1,4 @@
-import { canReviewBusiness, confirmBusiness } from '../src/lib/businessProfile.ts';
+import { businessFields, canReviewBusiness, confirmBusiness } from '../src/lib/businessProfile.ts';
 import {requireProfile,requireRunnable} from '../src/lib/personV2.ts';
 import {generateBrandSet,generatePersonQuestions} from './personQuestions.ts';
 import { usesPersonalReport, personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
@@ -753,6 +753,7 @@ export async function reviewBusiness(run: AuditRun, fields: unknown, revision: u
     return auditStore.update(run.id, r => {
       if (!canReviewBusiness(r) || r.updated_at !== revision)
         throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
+      if (r.status === 'awaiting_profile') r.detected_business ??= businessFields(r.config);
       r.config = config;
       r.technical = technical;
       r.blueprint = blueprint;

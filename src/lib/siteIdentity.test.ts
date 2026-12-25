@@ -61,7 +61,7 @@ test('keeps product proper names and drops service categories from owned product
   );
 });
 
-import {businessFields, canReviewBusiness, confirmBusiness} from './businessProfile';
+import {businessFields, canReviewBusiness, confirmBusiness, profileTags} from './businessProfile';
 import type {AuditRun, AuditRunConfig} from '../types/audit';
 
 test('business confirmation replaces guesses without changing the URL or treating services as aliases',()=>{
@@ -117,11 +117,19 @@ test('website information is confirmed inline before generation and read-only af
   assert.match(pending, /Chỉnh sửa thông tin/);
   const edit = render('awaiting_profile', true);
   assert.match(edit, /<form/);
-  assert.equal(edit.match(/<textarea/g)?.length, 9);
+  assert.equal(edit.match(/<(input|textarea) /g)?.length, 9);
+  for (const key of Object.keys(businessFields(config as unknown as AuditRunConfig))) {
+    assert.ok(edit.includes('name="' + key + '"'));
+  }
+  assert.equal(edit.match(/<datalist/g)?.length, 2);
+  assert.match(edit, /Khôi phục thông tin ban đầu/);
+  assert.match(edit, /Nhận diện thương hiệu/);
+  assert.match(pending, /Tự động nhận diện/);
   assert.match(edit, /rows="5" name="services"/);
   assert.match(edit, /rows="5" name="audience"/);
   assert.doesNotMatch(pending, /<details|<summary/);
-  assert.equal(pending.match(/<dd /g)?.length, 9);
+  assert.match(pending, /<h2[^>]*>Example<\/h2>/);
+  assert.equal(pending.match(/<dd /g)?.length, 8);
   assert.match(edit, /Hủy/);
   assert.match(edit, /Xác nhận và tạo câu hỏi/);
   config.industry = '';
@@ -152,4 +160,23 @@ test('overview shows the saved website profile without opening a form or generat
     const person = { ...audit, config: { ...audit.config, entity_type: 'person' as const } };
     assert.equal(renderToStaticMarkup(createElement(BusinessSummary, { audit: person })), '');
   }
+});
+
+test('business tags accept pasted lists, ignore blanks and preserve the first occurrence', () => {
+  assert.deepEqual(profileTags(' Silo Pay, Silo; Silo Pay\n Silo Cloud ,,'), ['Silo Pay','Silo','Silo Cloud']);
+});
+
+test('a confirmed profile retains the original detection when editing again', () => {
+  const config = {entity_type:'business', brand_name:'Corrected', market:'Global – English',
+    website_url:'https://example.org', industry:'Retail', competitors:['Example Co'], brand_aliases:[]};
+  const audit = {config,status:'awaiting_approval', responses:[]} as unknown as AuditRun;
+  audit.detected_business = {...businessFields(audit.config),brand_name:'Initial'};
+  const view = renderToStaticMarkup(createElement(BusinessSummary,{audit}));
+  assert.match(view,/Đã xác nhận/);
+  assert.doesNotMatch(view,/Initial/);
+  const form = renderToStaticMarkup(createElement(BusinessReview,{audit,busy:false,editing:true,
+    setEditing:()=>{},submit:async()=>{}}));
+  assert.match(form,/Đã sửa/);
+  assert.match(form,/Xóa Example Co/);
+  assert.match(form,/Khôi phục thông tin ban đầu/);
 });

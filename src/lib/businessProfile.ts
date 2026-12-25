@@ -27,6 +27,10 @@ export function businessFields(config: AuditRunConfig) {
 
 export type BusinessFields = ReturnType<typeof businessFields>;
 
+export function profileTags(value: string) {
+  return [...new Set(value.split(/[,;\n]/).map(item => item.trim()).filter(Boolean))];
+}
+
 export function confirmBusiness(config: AuditRunConfig, input: unknown): AuditRunConfig {
   const fields = input as Partial<BusinessFields>;
   function read(key: keyof BusinessFields, required = false) {
@@ -35,14 +39,7 @@ export function confirmBusiness(config: AuditRunConfig, input: unknown): AuditRu
       throw new Error('Kiểm tra các trường bắt buộc và giới hạn 1.500 ký tự mỗi trường.');
     return value.trim();
   }
-  const list = (key: keyof BusinessFields) => [
-    ...new Set(
-      read(key)
-        .split(/[,;\n]/)
-        .map((v) => v.trim())
-        .filter(Boolean),
-    ),
-  ];
+  const list = (key: keyof BusinessFields) => profileTags(read(key));
   const market = read('market', true);
   if (market === 'Auto-detect') throw new Error('Vui lòng nhập thị trường mục tiêu.');
   return {
