@@ -188,7 +188,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
                 Khung báo cáo đánh giá GEO cho {config.brand_name}
               </h2>
               <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-ink">
-                {audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ trước khi chấm điểm kỹ thuật và sinh câu hỏi.':'Hệ thống đang crawl website và sinh câu hỏi. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.'}
+                {audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ trước khi chấm điểm kỹ thuật và sinh câu hỏi.':'Hệ thống đang đọc website để nhận diện hồ sơ. Dưới đây là cấu trúc báo cáo bạn sẽ nhận được.'}
               </p>
             </div>
             <button type="button" onClick={() => onNavigateTab('questions')} className="ui-btn-secondary">
@@ -311,7 +311,7 @@ export function OverviewTab({ audit, brand, onNavigateTab, onRefreshData, busyAc
               )}
             </div>
             <div className="mt-6 flex flex-wrap items-center gap-2">
-              {person&&!scores?<button className="ui-btn-secondary" onClick={()=>onNavigateTab('questions')}>{audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ':'Xem bộ câu hỏi'}</button>:<>
+              {(person||audit.status==='awaiting_profile')&&!scores?<button className="ui-btn-secondary" onClick={()=>onNavigateTab('questions')}>{audit.status==='awaiting_profile'?'Hoàn thiện hồ sơ':'Xem bộ câu hỏi'}</button>:<>
               {config.person_version!==2&&<button type="button" onClick={() => onNavigateTab('action-plan')} className="inline-flex items-center gap-1.5 rounded-pill bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-white/90">
                 Xem kế hoạch hành động <ArrowRight className="h-3.5 w-3.5" />
               </button>}

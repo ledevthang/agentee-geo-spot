@@ -23,6 +23,7 @@ function getStepIndex(status: AuditRun['status']): number {
     case 'created':
     case 'crawling':
       return 0;
+    case 'awaiting_profile':
     case 'questions_ready':
     case 'awaiting_approval':
       return 1;
@@ -56,6 +57,9 @@ export function PipelineBanner({
     audit.status === 'reporting';
 
   const profileOnly=audit.config.entity_type==='person'&&(audit.config.person_version!==3||!audit.config.person_profile?.confirmed)
+  const steps = audit.status === 'awaiting_profile'
+    ? STEPS.map(step => step.key === 'questions' ? { ...step, label: 'Xác nhận hồ sơ' } : step)
+    : STEPS;
   const currentIdx = getStepIndex(audit.status);
   const approvedCount = audit.questions.filter((q) => q.approved).length;
 
@@ -68,7 +72,7 @@ export function PipelineBanner({
               <span className="text-brand">
                 Bước {Math.min(currentIdx + 1, STEPS.length)}/{STEPS.length}
               </span>
-              <span className="truncate text-muted-ink">{currentIdx===0 && profileOnly ? 'Hồ sơ cá nhân' : STEPS[currentIdx]?.label}</span>
+              <span className="truncate text-muted-ink">{currentIdx===0 && profileOnly ? 'Hồ sơ cá nhân' : steps[currentIdx]?.label}</span>
             </div>
             <div className="mt-2 h-1.5 w-full overflow-hidden rounded-pill bg-hairline-soft">
               <div
@@ -79,7 +83,7 @@ export function PipelineBanner({
           </div>
 
           <div className="hidden flex-wrap items-center gap-1 pb-1 sm:flex xl:flex-nowrap">
-            {STEPS.map((step, idx) => {
+            {steps.map((step, idx) => {
               const done =
                 audit.status === 'done' ||
                 audit.status === 'partial' ||

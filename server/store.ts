@@ -1,3 +1,4 @@
+import { canReviewBusiness, confirmBusiness } from '../src/lib/businessProfile.ts';
 import {requireProfile,requireRunnable} from '../src/lib/personV2.ts';
 import {generateBrandSet,generatePersonQuestions} from './personQuestions.ts';
 import { usesPersonalReport, personQuestions, personScope, personalPlan } from '../src/lib/person.ts';
@@ -34,7 +35,7 @@ import {
 } from '../src/lib/brandLeak.ts';
 import { aiCache } from './aiCache.ts';
 import { crawlAndAuditWebsite } from './crawler.ts';
-import { enforceTechnicalConsistency, sanitizeReportSynthesis } from './aiHelpers.ts';
+import { buildDeterministicFallbackBlueprint, enforceTechnicalConsistency, sanitizeReportSynthesis } from './aiHelpers.ts';
 import { buildCompetitorEvidence } from './competitorContext.ts';
 import { costStore, createCostEvent, recordCollectionCost } from './costStore.ts';
 import { getSeedAudits } from './seedData.ts';
@@ -444,8 +445,19 @@ export async function executeCrawlAndQuestionsPipeline(auditId: string, copiedQu
       if ((!r.config.business_type || r.config.business_type === 'other') && identity.business_type) {
         r.config.business_type = identity.business_type;
       }
-      r.progress_message = `Đã nhận diện ${identity.brand_name} · ${r.config.market}. Đang sinh bộ câu hỏi bằng AI...`;
+      r.progress_message = `Đã nhận diện ${identity.brand_name} · ${r.config.market}.`;
     });
+
+    if (run.source !== 'sitemate') {
+      auditStore.update(auditId, r => {
+        r.config.business_profile = { services: identity.services ?? '', audience: identity.audience ?? '' };
+        if (!r.config.competitors.length) r.config.competitors = identity.competitors ?? [];
+        r.status = 'awaiting_profile';
+        r.questions = [];
+        r.progress_message = 'Kiểm tra và xác nhận hồ sơ doanh nghiệp trước khi tạo câu hỏi.';
+      });
+      return;
+    }
 
     // D3-5/D5-2 are brand-dependent: the first crawl may have used a domain
     // label ("Twendeesoft") before the canonical brand ("Twendee") was known.
@@ -708,10 +720,58 @@ export async function updatePersonV2(run:AuditRun,action:'draft'|'confirm'|'gene
   return updated;
 }
 
+// Keep the last usable profile and question set intact until both operations succeed.
+const reviewing = new Set<string>();
+export async function reviewBusiness(run: AuditRun, fields: unknown, revision: unknown) {
+  if (!canReviewBusiness(run) || reviewing.has(run.id) || run.updated_at !== revision)
+    throw new Error('Phiên đã thay đổi hoặc đang xử lý. Hãy tải lại trước khi chỉnh sửa.');
+  const config = confirmBusiness(run.config, fields);
+  reviewing.add(run.id);
+  try {
+    let technical = run.technical;
+    if (!technical || run.status === 'awaiting_profile' ||
+        config.brand_name !== run.config.brand_name || config.market !== run.config.market ||
+        JSON.stringify(config.brand_aliases) !== JSON.stringify(run.config.brand_aliases)) {
+      technical = await crawlAndAuditWebsite({
+        websiteUrl: config.website_url, brandName: config.brand_name,
+        brandAliases: config.brand_aliases, brandDomains: config.brand_domains,
+        market: config.market, maxPages: config.max_crawl_pages || 15,
+      });
+      const cost = { auditId: run.id, orgId: run.org_id || 'unknown', config, technical };
+      recordLocalBusinessCost(cost);
+      recordReviewProfileCost(cost);
+      config.business_type = technical.business_type || config.business_type;
+    }
+    const questions = await generateQuestionsWithLLM({
+      config, siteContext: technical.site_context_summary, localBusiness: technical.local_business,
+    }, {useCache: false});
+    if (!questions.length) throw new Error('Chưa tạo được câu hỏi. Vui lòng thử lại.');
+    const blueprint = buildDeterministicFallbackBlueprint({
+      brandName: config.brand_name, websiteUrl: config.website_url, industry: config.industry,
+      market: config.market, competitors: config.competitors, platforms: config.platforms,
+    });
+    return auditStore.update(run.id, r => {
+      if (!canReviewBusiness(r) || r.updated_at !== revision)
+        throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
+      r.config = config;
+      r.technical = technical;
+      r.blueprint = blueprint;
+      r.questions = questions;
+      r.status = 'awaiting_approval';
+      r.error_message = undefined;
+      r.progress_message = 'Đã xác nhận hồ sơ. Hãy rà soát bộ câu hỏi trước khi chạy.';
+    });
+  } finally {
+    reviewing.delete(run.id);
+  }
+}
+
 export async function executeRegenerateQuestions(auditId: string, fields?:unknown): Promise<AuditQuestion[]> {
   const run = auditStore.get(auditId);
   if (!run) throw new Error('Không tìm thấy phiên đánh giá.');
 
+  if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile' || reviewing.has(run.id)))
+    throw new Error('Vui lòng xác nhận hồ sơ doanh nghiệp trước.');
   if(run.config.person_version){
     if(fields!==undefined)throw new Error('Hãy xác nhận hồ sơ trước.');
     return (await updatePersonV2(run,'generate')).questions;
@@ -732,6 +792,7 @@ export async function executeRegenerateQuestions(auditId: string, fields?:unknow
     });
     return questions;
   }
+  const revision = run.updated_at;
   // Explicit user intent for fresh questions: never serve the 7-day cache here.
   const questions = run.config.entity_type === "person" ? personQuestions(run.config) : await generateQuestionsWithLLM(
     {
@@ -743,6 +804,7 @@ export async function executeRegenerateQuestions(auditId: string, fields?:unknow
   );
 
   auditStore.update(auditId, (r) => {
+    if (r.updated_at !== revision) throw new Error('Phiên đã thay đổi. Vui lòng tải lại.');
     r.questions = questions;
     if (r.status === 'questions_ready' || r.status === 'created') {
       r.status = 'awaiting_approval';

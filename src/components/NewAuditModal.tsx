@@ -244,7 +244,7 @@ export function NewAuditModal({
               Đo mức độ hiện diện của bạn trên AI Search.
             </h2>
             <p className="mt-3 text-sm leading-relaxed text-white/65">
-              {person ? 'Xác nhận hồ sơ cá nhân để đánh giá thương hiệu của bạn trên AI Search.' : 'Chỉ cần một URL. GEOSpot tự nhận diện thương hiệu, thị trường và đối thủ, rồi trả về báo cáo GEO đầy đủ.'}
+              {person ? 'Xác nhận hồ sơ cá nhân để đánh giá thương hiệu của bạn trên AI Search.' : 'GEOSpot đọc website để bạn kiểm tra và xác nhận hồ sơ doanh nghiệp trước khi tạo câu hỏi.'}
             </p>
 
             <div className="mt-8 space-y-3">
@@ -281,7 +281,7 @@ export function NewAuditModal({
                 Khởi tạo phiên đánh giá GEO
               </h1>
               <p className="mt-1 text-xs leading-relaxed text-slate-ink">
-                {person ? 'Nhập website cá nhân, sau đó hoàn thiện và xác nhận hồ sơ.' : 'Nhập website để nhận diện thương hiệu, thị trường và đối thủ.'}
+                {person ? 'Nhập website cá nhân, sau đó hoàn thiện và xác nhận hồ sơ.' : 'Nhập website để nhận diện thương hiệu, thị trường và ngành nghề.'}
               </p>
             </div>
             <button type="button" onClick={onClose} className="ui-icon-btn" aria-label="Đóng hộp thoại">

@@ -15,6 +15,7 @@ import {
   auditStore,
   executeCollectAnalyzeAndReportPipeline,
   executeCrawlAndQuestionsPipeline,
+  reviewBusiness,
   executeReanalyzeOnly,
   executeRegenerateQuestions,
   forkAuditPlatformSubset,
@@ -828,6 +829,9 @@ async function startServer() {
   app.post('/api/audits/:id/crawl', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
+    if (run.config.entity_type !== 'person' && (run.responses.length || !['created','failed'].includes(run.status) || run.questions.length)) {
+      res.status(400).json({error:'Không thể thay thế hồ sơ của phiên này.'}); return;
+    }
     if(run.config.person_version && (run.responses.length || run.status!=='failed')){
       res.status(400).json({error:'Không thể thay thế hồ sơ của phiên này.'});return;
     }
@@ -900,6 +904,11 @@ async function startServer() {
     const run = requireAudit(req, res);
     if (!run) return;
     try {
+      if (req.body?.business_fields !== undefined) {
+        const audit = await reviewBusiness(run, req.body.business_fields, req.body.revision);
+        res.json({audit, questions: audit?.questions});
+        return;
+      }
       const questions = await executeRegenerateQuestions(run.id, req.body?.person_fields);
       res.json({ questions, audit: auditStore.get(run.id) });
     } catch (err) {
@@ -912,6 +921,9 @@ async function startServer() {
   app.put('/api/audits/:id/questions', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
+    if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile')) {
+      res.status(400).json({error:'Vui lòng xác nhận hồ sơ doanh nghiệp trước.'}); return;
+    }
     const incoming = (req.body as { questions?: AuditQuestion[] }).questions;
     if (!Array.isArray(incoming)) {
       res.status(400).json({ error: 'Danh sách câu hỏi không hợp lệ.' });
@@ -1033,6 +1045,9 @@ async function startServer() {
   app.post('/api/audits/:id/run', (req, res) => {
     const run = requireAudit(req, res);
     if (!run) return;
+    if (run.config.entity_type !== 'person' && (!run.questions.length || run.status === 'awaiting_profile')) {
+      res.status(400).json({error:'Vui lòng xác nhận hồ sơ doanh nghiệp trước.'}); return;
+    }
     try{requireRunnable(run.config,run.questions);}catch(err){res.status(400).json({error:(err as Error).message});return;}
     const approvedCount = run.questions.filter((q) => q.approved).length;
     if (approvedCount === 0) {

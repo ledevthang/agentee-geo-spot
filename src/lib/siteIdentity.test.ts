@@ -60,3 +60,33 @@ test('keeps product proper names and drops service categories from owned product
     ['Agentee', 'Twendee Cloud']
   );
 });
+
+import {businessFields, canReviewBusiness, confirmBusiness} from './businessProfile';
+import type {AuditRun, AuditRunConfig} from '../types/audit';
+
+test('business confirmation replaces guesses without changing the URL or treating services as aliases',()=>{
+ const config={brand_name:'Guess',market:'Malaysia – English',industry:'Beauty',industry_vi:'Làm đẹp',website_url:'https://example.org',brand_aliases:['Guess'],competitors:[]} as unknown as AuditRunConfig;
+ const fields=businessFields(config);
+ assert.equal(fields.language,'English');
+ const next=confirmBusiness(config,{...fields,brand_name:'Example',brand_aliases:'',industry:'Marketing',market:'Việt Nam',language:'Tiếng Việt',services:'SEO',audience:'SME',competitors:'A, B, A',website_url:'x'});
+ assert.equal(next.website_url,config.website_url);
+ assert.equal(next.market,'Việt Nam – Tiếng Việt');
+ assert.equal(next.industry_vi,undefined);
+ assert.deepEqual(next.competitors,['A','B']);
+ assert.deepEqual(next.brand_aliases,[]);
+ assert.deepEqual(next.owned_products,[]);
+ assert.equal(businessFields(next).audience,'SME');
+ assert.equal(config.brand_name,'Guess');
+ for(const key of ['brand_name','industry','language','market'])assert.throws(()=>confirmBusiness(config,{...fields,[key]:' '}));
+});
+
+test('business review only applies before collection on interactive audits',()=>{
+ const run={config:{entity_type:'business'},status:'awaiting_profile',responses:[]} as unknown as AuditRun;
+ assert.ok(canReviewBusiness(run));
+ run.status='awaiting_approval';
+ assert.ok(canReviewBusiness(run));
+ assert.ok(!canReviewBusiness({...run,source:'sitemate'}));
+ assert.ok(!canReviewBusiness({...run,config:{...run.config,entity_type:'person'}}));
+ assert.ok(!canReviewBusiness({...run,status:'collecting'}));
+ assert.ok(!canReviewBusiness({...run,responses:[{} as AuditRun['responses'][number]]}));
+});

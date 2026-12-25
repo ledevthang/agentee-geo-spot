@@ -504,6 +504,7 @@ export interface ReportBlueprint {
 }
 
 export interface AuditRunConfig {
+  business_profile?: { services: string; audience: string };
   /** 3 shares the full brand audit after profile confirmation. */
   person_version?: 2 | 3;
   person_questions?: 'brand';
@@ -547,6 +548,9 @@ export interface NewAuditInput {
 }
 
 export interface DetectedSiteIdentity {
+  services?: string;
+  audience?: string;
+  competitors?: string[];
   brand_name: string;
   brand_aliases: string[];
   brand_domains?: string[];
